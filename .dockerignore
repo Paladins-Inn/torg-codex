@@ -1,0 +1,14 @@
+.git
+.idea
+.env*
+**/target
+**/node_modules
+**/*.log
+**/coverage
+Dockerfile*
+.dockerignore
+torg-codex-data/orig-data
+torg-codex-data/src/main/resources/db/load/*
+!torg-codex-data/src/main/resources/db/load/torg-free-load.yaml
+!torg-codex-data/src/main/resources/db/load/torg_publication.csv
+!torg-codex-data/src/main/resources/db/load/torg_publication_product_ids.csv

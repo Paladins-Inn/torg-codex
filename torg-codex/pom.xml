@@ -366,7 +366,23 @@
   </dependencies>
 
   <build>
+    <testResources>
+      <testResource>
+        <directory>src/test/resources</directory>
+      </testResource>
+      <testResource>
+        <directory>../torg-codex-data/src/test/resources</directory>
+        <includes>
+          <include>liquibase/catalog-schema-only.yaml</include>
+        </includes>
+      </testResource>
+    </testResources>
     <plugins>
+      <!-- Boot's parent binds integration-test and verify; Surefire keeps its existing selectors. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+      </plugin>
       <plugin>
         <groupId>org.hibernate.orm</groupId>
         <artifactId>hibernate-maven-plugin</artifactId>

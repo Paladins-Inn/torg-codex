@@ -12,6 +12,20 @@ Before feature code, record the reader baseline separately; the shared Markdown 
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
+Pre-change baseline at `30b054f` (2026-11-29): the command above ran 247 tests
+on JDK 25 with the Maven wrapper and rootless Podman; no failures, errors or skips.
+Google Chrome 147 was available. For rootless Podman, point `DOCKER_HOST` at its
+Unix socket and set `TESTCONTAINERS_RYUK_DISABLED=true`.
+
+`EditorialFixtureIT` is the Phase 1 Failsafe smoke test. Use one suite-specific
+`SET LOCAL editorial.fixture_suite` script per test class, followed by
+`editorial-fixture-keys.sql` and the seed or cleanup in the **same** class-level
+`@Sql` batch. Keys and publication Codex IDs are derived from that suite name.
+Once T010 installs `torg_editorial_publication_resource(publication_id, resource_id)`,
+append `editorial-resource-seed.sql` to the seed batch and put
+`editorial-resource-cleanup.sql` before the catalog cleanup. Neither fixture
+creates a production table or assigns a role.
+
 After implementation, run the focused integration classes planned for this feature, then the whole reactor:
 
 ```sh
