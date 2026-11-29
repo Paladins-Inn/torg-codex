@@ -1,0 +1,44 @@
+# Quickstart: Verify the Admin Catalog Editor
+
+Run from the repository root with JDK 25, `./mvnw`, a Testcontainers-compatible Docker daemon, and Chrome/Chromium. Use synthetic text and schema-only PostgreSQL fixtures with isolated class-level seed and cleanup. Automated identity checks use WireMock and test signing keys; they must not contact a production IdP or storefront.
+
+## Baseline and acceptance commands
+
+Before feature code, record the reader baseline separately; the shared Markdown alignment must preserve legitimate formatting, links, game tokens, and ownership outcomes:
+
+```sh
+./mvnw -pl torg-codex -am \
+  -Dtest='CatalogDrmArchitectureTest*,CatalogDrmDifferentialTest,CatalogOpenApiContractTest,CodexWebUiDifferentialTest,PublicationContentTilesTest' \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+After implementation, run the focused integration classes planned for this feature, then the whole reactor:
+
+```sh
+./mvnw -pl torg-codex -am \
+  -Dit.test='EditorialSecurityIT,EditorialCatalogIT,EditorialApiContractIT,EditorialEditorBrowserIT,EditorialIdentityLifecycleIT' \
+  -Dfailsafe.failIfNoSpecifiedTests=false verify
+
+./mvnw clean verify
+```
+
+Confirm the selectors actually executed, including Chromium and the browser OpenID callback path through the production security chain. Stub remote identity endpoints rather than replacing that chain with a permissive test configuration.
+
+## End-to-end scenario
+
+Use the [behavior contract](contracts/editorial-behavior.md) and [REST contract](contracts/admin-catalog.openapi.yaml). Configure a local Keycloak realm using test-only credentials, a separate admin browser client and API audience, and short-lived roles-bearing credentials. Create two synthetic publications `fixture-a`/`fixture-b` and identities for chief (`ROLE_CHIEF_EDITOR`), A-only (`ROLE_EDITOR_fixture-a`), A+B (both publication roles), and non-editor (neither role form). Provide a free-tier record with both positive and negative B conditions, a paid-only A record, shared A+B records with and without DRM markers, and one example of each collection type. Provision both role-backed publication permissions needed to edit the free-tier example; include a role without its corresponding UMA scope in the denial fixtures.
+
+| Action | Expected outcome |
+|---|---|
+| Open `/admin` and a normal Codex page without admin sign-in | Only `/admin` prompts for OIDC. Reader anonymous access and DriveThruRPG sign-in still work. |
+| Call admin operations with no token, a reader credential, a wrong-audience or expired token, or an ID token. Then exercise the plain access-token UMA challenge and retry with an RPT | Invalid credentials get programmatic denials. A scoped role alone does not grant source or write access. A valid RPT with the same permissions as the browser session produces the same authorized results. Challenges do not reveal hidden records or required marker publications. |
+| As A-only and A+B editors, search for, read, validate, and try to save A+B records with and without DRM markers, and an A record with a B marker | A-only sees no editorial result on either surface, including browser preview. A+B sees all source, regardless of reader ownership. A-only can still edit a marker-free A-only record. |
+| POST a permitted draft to the API, then submit it with an invalid condition and with a browser-only ownership parameter | Valid input returns `{"valid":true}` without saving or rendering. Invalid changes return safe errors; browser-only parameters are rejected. |
+| In US5, insert positive and negative B markers, then toggle the separate browser preview between non-owner and owner | Both passages stay unchanged in the Markdown source. Each preview displays only the applicable passage, matching its ordinary reader view of the saved record. Simulation cannot access related records or alter a reader session. A B marker submitted by an A-only editor is denied on either surface. |
+| Change unrelated Markdown, refresh the preview, and save and reopen | Untouched Codex markup survives exactly. Preview on its own does not write or replace the draft, and there is no client-rendered or locally stored preview fallback. |
+| Create a publication as chief, add a paid entry, edit one record of every category, and update the four collection types | Data and audit survive reopening. Membership changes never delete catalog entries or expose reader-inaccessible members. Rename a target and confirm existing links and slug-backed references still work. |
+| Open the same record twice; save one copy and submit the old revision | No overwrite or partial change. The still-authorized editor can reconcile the stale draft. |
+| Remove an OIDC role while a browser session and API credential are valid; exercise expiry and renew without that role | The old role need not disappear immediately. Expired credentials cannot authorize access; activity alone cannot extend the browser's role snapshot. Renewed credentials without the role cannot read, validate, preview, or save the restricted draft, and denial does not echo protected source. Reader state is unchanged. |
+| Inspect audit and account lifecycle using the documented operational access with a test clock | Authorized reviewers see actor UUID, target, time, action and revision; editors cannot read the audit via either surface. Verify the tuple is encrypted at rest. Run the account jobs with `--torg.codex.job=<name>`. Closing the synthetic account blocks editorial use, and the mapping and audit remain until the three-year deadline. Verify deletion together at the deadline unless retention is on hold, with no change to catalog records. |
+
+For SC-001, give five representative editors the same kind of pre-seeded correction without coaching. Record first-attempt completion and elapsed time per editor; at least four must locate, format with the toolbar, preview, save, and reopen the entry within three minutes.
