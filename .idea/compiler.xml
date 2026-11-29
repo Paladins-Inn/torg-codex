@@ -63,6 +63,7 @@
     </annotationProcessing>
     <bytecodeTargetLevel>
       <module name="kp-rpg-drivethru" target="21" />
+      <module name="parent" target="1.5" />
       <module name="postprocessor" target="16" />
       <module name="web" target="16" />
     </bytecodeTargetLevel>
