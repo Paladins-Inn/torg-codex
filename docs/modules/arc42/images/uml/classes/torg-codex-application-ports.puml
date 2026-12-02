@@ -356,6 +356,7 @@ class EditorialCatalogException {
 	{method}  {static} +notFound () : EditorialCatalogException
 	{method} +reason () : Reason
 	{method}  {static} +stale () : EditorialCatalogException
+	{method}  {static} +unavailable () : EditorialCatalogException
 }
 
 
@@ -862,6 +863,7 @@ enum Reason {
 	{field} +INVALID
 	{field} +NOT_FOUND
 	{field} +STALE
+	{field} +UNAVAILABLE
 }
 
 
@@ -1061,6 +1063,10 @@ class Unavailable {
 	{method} +equals ( o : Object ) : boolean
 	{method} +hashCode () : int
 	{method} +toString () : String
+}
+
+
+class UnavailableException {
 }
 
 

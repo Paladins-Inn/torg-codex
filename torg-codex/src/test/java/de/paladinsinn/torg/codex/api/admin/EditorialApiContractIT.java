@@ -21,6 +21,21 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.web.util.HtmlUtils;
+import com.github.tomakehurst.wiremock.client.WireMock;
+import com.github.tomakehurst.wiremock.verification.LoggedRequest;
+
+import javax.sql.DataSource;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Set;
+import java.util.regex.Pattern;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -32,6 +47,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.context.jdbc.Sql.ExecutionPhase.AFTER_TEST_CLASS;
 import static org.springframework.test.context.jdbc.Sql.ExecutionPhase.BEFORE_TEST_CLASS;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
 /**
@@ -41,13 +57,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * operation-specific descriptors, paged assignment choices and browser/API agreement on uniqueness, invalid
  * assignments and authority outcomes. T032: typed relationship descriptors and lookups that offer only eligible
  * targets, UUID membership deltas with the same checks on direct updates, and multi-record moves that change
- * nothing unless every touched record is current and in scope.
+ * nothing unless every touched record is current and in scope. T038: per-operation browser/API parity of field
+ * and choice exposure, scope before paging, validation without writes, revision and audit outcomes, target-independent
+ * UMA challenges, machine-readable non-interactive errors, and no editor source, credentials or subjects in reader
+ * responses or operational logs, with low-cardinality operation telemetry.
  */
 @Sql(scripts = {"/sql/editorial-suite-api.sql", "/sql/editorial-fixture-keys.sql",
         "/sql/editorial-catalog-seed.sql", "/sql/editorial-resource-seed.sql"}, executionPhase = BEFORE_TEST_CLASS)
 @Sql(scripts = {"/sql/editorial-suite-api.sql", "/sql/editorial-fixture-keys.sql",
         "/sql/editorial-created-cleanup.sql", "/sql/editorial-resource-cleanup.sql",
         "/sql/editorial-catalog-cleanup.sql"}, executionPhase = AFTER_TEST_CLASS)
+@ExtendWith(OutputCaptureExtension.class)
 @lombok.RequiredArgsConstructor(onConstructor_ = @Autowired)
 class EditorialApiContractIT extends EditorialTestSupport {
     static final Path SPECIFICATION = Path.of("..", "specs", "010-admin-catalog-editor", "contracts",
@@ -58,7 +78,12 @@ class EditorialApiContractIT extends EditorialTestSupport {
     private static final String SPELLS = "/api/admin/catalog/spells";
     private static OpenApiInteractionValidator validator;
 
+    private static final String TELEMETRY = "torg.codex.editorial.operations";
+    private static final Pattern HIT = Pattern.compile("data-record=\"[^\"]+\">([^<]+)<");
+
     private final WebApplicationContext context;
+    private final MeterRegistry meters;
+    private final DataSource dataSource;
     private MockMvc mvc;
 
     @BeforeAll
@@ -66,6 +91,14 @@ class EditorialApiContractIT extends EditorialTestSupport {
         assertThat(new OpenAPIV3Parser().readLocation(SPECIFICATION.toUri().toString(), null, null).getMessages())
                 .isEmpty();
         validator = OpenApiInteractionValidator.createForInlineApiSpecification(Files.readString(SPECIFICATION)).build();
+    }
+
+    @BeforeAll
+    static void provisionReviewer(@Autowired DataSource dataSource) throws Exception {
+        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            statement.execute(new ClassPathResource("operations/postgresql/provision-audit-reviewer.sql")
+                    .getContentAsString(StandardCharsets.UTF_8));
+        }
     }
 
     @BeforeEach
@@ -446,6 +479,302 @@ class EditorialApiContractIT extends EditorialTestSupport {
         }
         assertThat((List<Map<String, Object>>) values(exchange("GET", paths.get(1), Map.of(), chief(), null, null))
                 .get("perks")).isEmpty();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void fieldsChoicesAndScopeBeforePagingAreExposedAlikeOnBothSurfaces() throws Exception {
+        var session = browserLogin(mvc, "api-parity-fields", List.of(editorRole(A)));
+        grantBrowserPermissions(resourceId(SUITE, 1));
+        var page = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/admin/catalog/spells/" + spell(4)).session(session)).andReturn().getResponse();
+        assertThat(page.getStatus()).isEqualTo(200);
+        assertThat(page.getHeader("Cache-Control")).contains("no-store");
+        String html = page.getContentAsString();
+        var fields = fields(SPELLS + "/fields", Map.of("record", spell(4).toString()), aOnly());
+        fields.forEach((key, field) -> assertThat(html.contains("name=\"values." + key))
+                .as("browser control of %s", key).isEqualTo(Boolean.TRUE.equals(field.get("mutable"))));
+
+        var choices = (List<Map<String, Object>>) json(exchange("GET", SPELLS + "/choices",
+                Map.of("purpose", "assignment", "record", spell(4).toString()), aOnly(), null, null)).get("items");
+        assertThat(choices).extracting(choice -> choice.get("markupKey")).containsExactly(A);
+        assertThat(html).contains("name=\"values.publications\" value=\"" + A + "\"")
+                .doesNotContain("value=\"" + B + "\"");
+
+        var api = exchange("GET", SPELLS, Map.of("q", "Editorial spell", "limit", "1"), aOnly(), null, null);
+        assertThat(json(api)).doesNotContainKey("nextOffset");
+        assertThat(browserNames(session, "Editorial spell")).containsExactlyElementsOf(names(api))
+                .containsExactly("Editorial spell 4");
+        var bothSession = browserLogin(mvc, "api-parity-fields-b", List.of(editorRole(A), editorRole(B)));
+        grantBrowserPermissions(resourceId(SUITE, 1), resourceId(SUITE, 2));
+        assertThat(browserNames(bothSession, "Editorial spell"))
+                .containsExactlyElementsOf(names(exchange("GET", SPELLS, Map.of("q", "Editorial spell"), aAndB(), null,
+                        null)));
+    }
+
+    @Test
+    void validationAndPreviewShareOutcomesAndNeverWrite() throws Exception {
+        var session = browserLogin(mvc, "api-parity-drafts", List.of(editorRole(A)));
+        grantBrowserPermissions(resourceId(SUITE, 1));
+        String path = SPELLS + "/" + spell(4);
+        String etag = exchange("GET", path, Map.of(), chief(), null, null).getHeader("ETag");
+        int audits = reviewerAudit(spell(4)).size();
+
+        String valid = "## Heading\n\n**Bold** <IF:" + A + ">Owner text.</IF>";
+        assertThat(exchange("POST", SPELLS + "/drafts", Map.of(), aOnly(), draft(spell(4), valid), null)
+                .getContentAsString()).isEqualTo("{\"valid\":true}");
+        var accepted = preview(session, 4, valid);
+        assertThat(accepted.getStatus()).isEqualTo(200);
+        assertThat(accepted.getContentAsString()).contains("Simulated reader").doesNotContain("cannot be previewed");
+
+        String secret = "Parity validation words";
+        var malformed = exchange("POST", SPELLS + "/drafts", Map.of(), aOnly(),
+                draft(spell(4), secret + " <IF:" + A + ">open"), null);
+        assertThat(malformed.getStatus()).isEqualTo(422);
+        @SuppressWarnings("unchecked")
+        var issue = ((List<Map<String, Object>>) json(malformed).get("issues")).getFirst();
+        String rejected = HtmlUtils.htmlUnescape(preview(session, 4, secret + " <IF:" + A + ">open")
+                .getContentAsString());
+        assertThat(rejected).contains("cannot be previewed").contains(issue.get("field") + ": " + issue.get("message"))
+                .doesNotContain(secret);
+
+        var foreign = exchange("POST", SPELLS + "/drafts", Map.of(), aOnly(), draft(spell(4), "<IF:" + B + ">x</IF>"),
+                null);
+        assertThat(foreign.getStatus()).isEqualTo(403);
+        assertThat(preview(session, 4, "<IF:" + B + ">" + secret + "</IF>").getContentAsString())
+                .contains("cannot be previewed").doesNotContain(secret);
+        for (String browserOnly : List.of("scenario", "preview", "owned")) {
+            assertThat(exchange("POST", SPELLS + "/drafts", Map.of(), aOnly(), "{\"record\":\"" + spell(4)
+                    + "\",\"change\":{\"values\":{\"text\":\"x\"}},\"" + browserOnly + "\":[\"" + A + "\"]}", null)
+                    .getStatus()).as(browserOnly).isEqualTo(422);
+        }
+        assertThat(exchange("GET", path, Map.of(), chief(), null, null).getHeader("ETag")).isEqualTo(etag);
+        assertThat(reviewerAudit(spell(4))).hasSize(audits);
+    }
+
+    @Test
+    void revisionsAndAuditAdvanceAlikeOnBothSurfaces() throws Exception {
+        var session = browserLogin(mvc, "api-parity-saves", List.of(editorRole(A)));
+        grantBrowserPermissions(resourceId(SUITE, 1));
+        String path = SPELLS + "/" + spell(4);
+        String etag = exchange("GET", path, Map.of(), aOnly(), null, null).getHeader("ETag");
+        int audits = reviewerAudit(spell(4)).size();
+
+        var saved = exchange("PATCH", path, Map.of(), aOnly(), "{\"values\":{\"castingTime\":\"api round\"}}", etag);
+        assertThat(saved.getStatus()).isEqualTo(200);
+        assertThat(revision(saved.getHeader("ETag"))).isEqualTo(revision(etag) + 1);
+        assertThat(reviewerAudit(spell(4))).hasSize(audits + 1).last().satisfies(row -> assertThat(row)
+                .containsEntry("action", "update").containsEntry("resulting_revision", revision(etag) + 1));
+
+        String stale = String.valueOf(revision(etag));
+        assertThat(exchange("PATCH", path, Map.of(), aOnly(), "{\"values\":{\"castingTime\":\"stale\"}}", etag)
+                .getStatus()).isEqualTo(412);
+        assertThat(browserSave(session, 4, stale, "browser stale").getStatus()).isEqualTo(412);
+        assertThat(reviewerAudit(spell(4))).hasSize(audits + 1);
+
+        var page = browserSave(session, 4, String.valueOf(revision(etag) + 1), "browser round");
+        assertThat(page.getStatus()).isEqualTo(303);
+        var reopened = exchange("GET", path, Map.of(), aOnly(), null, null);
+        assertThat(revision(reopened.getHeader("ETag"))).isEqualTo(revision(etag) + 2);
+        assertThat(values(reopened)).containsEntry("castingTime", "browser round");
+        assertThat(reviewerAudit(spell(4))).hasSize(audits + 2).last().satisfies(row -> assertThat(row)
+                .containsEntry("action", "update").containsEntry("resulting_revision", revision(etag) + 2));
+        assertThat(exchange("PATCH", path, Map.of(), aOnly(), "{\"values\":{\"castingTime\":\"x\"}}", null)
+                .getStatus()).isEqualTo(428);
+    }
+
+    @Test
+    void umaChallengesAreTargetIndependentAndRptsKeepHiddenRecordsHidden() throws Exception {
+        String plain = accessToken("api-plain-a", List.of(editorRole(A)), null);
+        String read = "[{\"resource_id\":\"" + resourceId(SUITE, 1) + "\",\"resource_scopes\":[\"publication:read\"]}]";
+        String write = read.replace("publication:read", "publication:write");
+        String missing = SPELLS + "/" + UUID.randomUUID();
+        List<MockHttpServletResponse> challenges = new ArrayList<>();
+        List<String> requested = new ArrayList<>();
+        for (String[] call : List.of(new String[] {"GET", SPELLS + "/" + spell(6), read},
+                new String[] {"GET", missing, read}, new String[] {"GET", SPELLS + "/" + spell(4), read},
+                new String[] {"PATCH", SPELLS + "/" + spell(6), write}, new String[] {"PATCH", missing, write})) {
+            int before = permissionRequests().size();
+            var challenge = exchange(call[0], call[1], Map.of(), plain,
+                    "PATCH".equals(call[0]) ? "{\"values\":{\"castingTime\":\"x\"}}" : null,
+                    "PATCH".equals(call[0]) ? "\"0\"" : null);
+            assertThat(challenge.getStatus()).as("%s %s", call[0], call[1]).isEqualTo(401);
+            assertThat(permissionRequests()).hasSize(before + 1);
+            assertThat(WireMock.equalToJson(call[2]).match(permissionRequests().getLast().getBodyAsString())
+                    .isExactMatch()).as("permission request of %s %s", call[0], call[1]).isTrue();
+            challenges.add(challenge);
+            requested.add(permissionRequests().getLast().getBodyAsString());
+        }
+        for (var challenge : challenges) {
+            assertThat(challenge.getHeader("WWW-Authenticate")).startsWith("UMA ")
+                    .isEqualTo(challenges.getFirst().getHeader("WWW-Authenticate"));
+            assertThat(challenge.getContentAsString()).isEqualTo(challenges.getFirst().getContentAsString())
+                    .doesNotContain(B).doesNotContain(spell(6).toString()).doesNotContain("Draft");
+        }
+        assertThat(requested.subList(0, 3)).containsOnly(requested.getFirst());
+
+        String rpt = scoped("api-plain-a", List.of(A));
+        var hidden = exchange("GET", SPELLS + "/" + spell(6), Map.of(), rpt, null, null);
+        var absent = exchange("GET", missing, Map.of(), rpt, null, null);
+        assertThat(hidden.getStatus()).isEqualTo(404);
+        assertThat(hidden.getContentAsString()).isEqualTo(absent.getContentAsString()).doesNotContain("Owned passage");
+        assertThat(exchange("PATCH", SPELLS + "/" + spell(6), Map.of(), rpt, "{\"values\":{\"castingTime\":\"x\"}}",
+                "\"0\"").getContentAsString()).isEqualTo(absent.getContentAsString());
+        assertThat(names(exchange("GET", SPELLS, Map.of("q", "Editorial spell"), rpt, null, null)))
+                .containsExactly("Editorial spell 4");
+    }
+
+    @Test
+    void errorsAreMachineReadableNonInteractiveAndNeverStored() throws Exception {
+        String chiefToken = accessToken("api-errors", List.of(CHIEF), null);
+        var outcomes = new LinkedHashMap<String, MockHttpServletResponse>();
+        outcomes.put("401 none", raw(request(HttpMethod.GET, SPELLS)));
+        outcomes.put("401 malformed", raw(request(HttpMethod.GET, SPELLS).header("Authorization", "Bearer not-a-token")));
+        outcomes.put("401 api-key", raw(request(HttpMethod.GET, SPELLS).header("Authorization", "ApiKey reader-key")));
+        outcomes.put("401 cookie-only", raw(request(HttpMethod.GET, SPELLS)
+                .session(browserLogin(mvc, "api-errors-browser", List.of(CHIEF)))));
+        outcomes.put("403 non-editor", raw(request(HttpMethod.GET, SPELLS).header("Authorization", "Bearer "
+                + accessToken("api-errors-reader", List.of("ROLE_" + A), null))));
+        outcomes.put("406 json", raw(request(HttpMethod.GET, SPELLS).header("Authorization", "Bearer " + chiefToken)
+                .accept("application/json")));
+        outcomes.put("415 json", raw(request(HttpMethod.PATCH, SPELLS + "/" + spell(4)).header("Authorization",
+                "Bearer " + chiefToken).header("If-Match", "\"0\"").contentType("application/json").content("{}")));
+        outcomes.put("405 delete", raw(request(HttpMethod.DELETE, SPELLS + "/" + spell(4)).header("Authorization",
+                "Bearer " + chiefToken)));
+        outcomes.put("404 unknown", raw(request(HttpMethod.GET, "/api/admin/unknown").header("Authorization",
+                "Bearer " + chiefToken)));
+        outcomes.put("412 weak", raw(request(HttpMethod.PATCH, SPELLS + "/" + spell(4)).header("Authorization",
+                "Bearer " + chiefToken).header("If-Match", "W/\"0\"").contentType(MEDIA_TYPE).content("{}")));
+        outcomes.put("428 missing", raw(request(HttpMethod.PATCH, SPELLS + "/" + spell(4)).header("Authorization",
+                "Bearer " + chiefToken).contentType(MEDIA_TYPE).content("{}")));
+        outcomes.forEach((label, response) -> {
+            assertThat(response.getStatus()).as(label).isEqualTo(Integer.parseInt(label.substring(0, 3)));
+            assertThat(response.getHeader("Location")).as(label).isNull();
+            assertThat(response.getHeader("Cache-Control")).as(label).contains("no-store");
+            assertThat(response.getContentType()).as(label).isEqualTo(MEDIA_TYPE);
+            try {
+                assertThat(json(response)).as(label).containsKeys("code", "message");
+                assertThat(response.getContentAsString()).as(label).doesNotContain(chiefToken).doesNotContain("Plain draft");
+            } catch (Exception ex) {
+                throw new AssertionError(label, ex);
+            }
+        });
+        assertThat(outcomes.get("401 malformed").getHeader("WWW-Authenticate")).startsWith("Bearer");
+        assertThat(outcomes.get("405 delete").getHeader("Allow")).contains("PATCH");
+        assertThat(json(outcomes.get("401 none")).get("code")).isEqualTo("unauthorized");
+        assertThat(json(outcomes.get("403 non-editor")).get("code")).isEqualTo("denied");
+    }
+
+    @Test
+    void readerResponsesLogsAndTelemetryCarryNoEditorialSourceOrCredentials(CapturedOutput output) throws Exception {
+        String subject = "api-telemetry-6c1f0e";
+        String secret = "Telemetry secret words";
+        String rpt = scoped(subject, List.of(A, B));
+        var session = browserLogin(mvc, subject, List.of(editorRole(A), editorRole(B)));
+        grantBrowserPermissions(resourceId(SUITE, 1), resourceId(SUITE, 2));
+        assertThat(exchange("GET", SPELLS + "/" + spell(6), Map.of(), rpt, null, null).getContentAsString())
+                .contains("Owned passage");
+        assertThat(exchange("POST", SPELLS + "/drafts", Map.of(), rpt, draft(spell(6), secret + " <IF:" + B + ">open"),
+                null).getStatus()).isEqualTo(422);
+        assertThat(exchange("POST", SPELLS + "/drafts", Map.of(), aOnly(), draft(spell(4), "<IF:" + B + ">" + secret
+                + "</IF>"), null).getStatus()).isEqualTo(403);
+        assertThat(preview(session, 6, secret).getContentAsString()).contains("Simulated reader");
+        assertThat(exchange("GET", SPELLS + "/" + UUID.randomUUID(), Map.of(), rpt, null, null).getStatus())
+                .isEqualTo(404);
+
+        for (int slot : List.of(3, 4, 6)) {
+            var anonymous = mvc.perform(request(HttpMethod.GET, "/api/spells/" + spell(slot))).andReturn().getResponse();
+            for (var reader : List.of(
+                    mvc.perform(request(HttpMethod.GET, "/api/spells/" + spell(slot)).header("Authorization",
+                            "Bearer " + rpt)).andReturn().getResponse(),
+                    mvc.perform(request(HttpMethod.GET, "/api/spells/" + spell(slot)).session(session)).andReturn()
+                            .getResponse())) {
+                assertThat(reader.getStatus()).as("reader %d", slot).isEqualTo(anonymous.getStatus());
+                assertThat(reader.getContentAsString()).isEqualTo(anonymous.getContentAsString())
+                        .doesNotContain("<IF:").doesNotContain(secret).doesNotContain(rpt);
+            }
+        }
+
+        String logs = output.getAll();
+        assertThat(logs).doesNotContain(secret).doesNotContain(subject).doesNotContain(rpt)
+                .doesNotContain("Owned passage");
+        assertThat(logs).contains("\"editorialOutcome\":\"invalid\"").contains("\"editorialOutcome\":\"denied\"")
+                .contains("\"editorialOutcome\":\"not-found\"");
+
+        var timers = meters.find(TELEMETRY).timers();
+        assertThat(timers).isNotEmpty();
+        Set<String> outcomes = Set.of("success", "not-found", "denied", "stale", "invalid", "conflict", "unavailable",
+                "error");
+        Set<String> operations = Set.of("search", "fields", "choices", "read", "create", "update", "validate", "preview");
+        for (var timer : timers) {
+            var id = timer.getId();
+            assertThat(id.getTags()).extracting(io.micrometer.core.instrument.Tag::getKey)
+                    .containsExactlyInAnyOrder("operation", "area", "outcome");
+            assertThat(outcomes).contains(id.getTag("outcome"));
+            assertThat(operations).contains(id.getTag("operation"));
+            assertThat(id.getTag("area")).matches("[a-z-]+");
+        }
+        assertThat(meters.find(TELEMETRY).tags("operation", "validate", "area", "spells", "outcome", "denied").timer())
+                .isNotNull();
+        assertThat(meters.find(TELEMETRY).tags("operation", "preview", "area", "spells", "outcome", "success").timer())
+                .isNotNull();
+    }
+
+    private static List<LoggedRequest> permissionRequests() {
+        return IDP.findAll(WireMock.postRequestedFor(WireMock.urlEqualTo("/realm/authz/protection/permission")));
+    }
+
+    private MockHttpServletResponse raw(MockHttpServletRequestBuilder builder) throws Exception {
+        return mvc.perform(builder).andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse preview(MockHttpSession session, int slot, String text) throws Exception {
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/admin/catalog/spells/" + spell(slot) + "/preview").session(session).header("HX-Request", "true")
+                .param("values.text", text).with(csrf())).andReturn().getResponse();
+    }
+
+    private MockHttpServletResponse browserSave(MockHttpSession session, int slot, String revision, String castingTime)
+            throws Exception {
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/admin/catalog/spells/" + spell(slot)).session(session).param("revision", revision)
+                .param("values.castingTime", castingTime).with(csrf())).andReturn().getResponse();
+    }
+
+    private List<String> browserNames(MockHttpSession session, String query) throws Exception {
+        var response = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/admin/catalog/spells").param("q", query).session(session)).andReturn().getResponse();
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getContentAsString()).doesNotContain("More results");
+        var names = new ArrayList<String>();
+        var matcher = HIT.matcher(response.getContentAsString());
+        while (matcher.find()) {
+            names.add(matcher.group(1));
+        }
+        return names;
+    }
+
+    private List<Map<String, Object>> reviewerAudit(UUID target) throws java.sql.SQLException {
+        try (var connection = dataSource.getConnection()) {
+            try (var statement = connection.createStatement()) {
+                statement.execute("set role torg_editorial_audit_reviewer");
+            }
+            try (var query = connection.prepareStatement("select action, resulting_revision from torg_editorial_audit_review"
+                    + " where target_id = ? order by resulting_revision")) {
+                query.setObject(1, target);
+                var rows = new ArrayList<Map<String, Object>>();
+                try (var result = query.executeQuery()) {
+                    while (result.next()) {
+                        rows.add(Map.of("action", result.getString(1), "resulting_revision", result.getLong(2)));
+                    }
+                }
+                return rows;
+            } finally {
+                try (var statement = connection.createStatement()) {
+                    statement.execute("reset role");
+                }
+            }
+        }
     }
 
     private List<String> etags(List<String> paths) throws Exception {

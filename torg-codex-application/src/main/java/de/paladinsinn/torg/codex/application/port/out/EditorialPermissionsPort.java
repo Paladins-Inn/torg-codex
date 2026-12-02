@@ -5,5 +5,20 @@ import de.paladinsinn.torg.codex.domain.access.EditorialScope;
 /** Effective grants for one catalog operation; never persist or reuse them across requests. */
 public interface EditorialPermissionsPort {
     enum Operation { READ, WRITE }
+
+    /**
+     * Effective grants of the current caller for the operation.
+     * @throws UnavailableException when a required authorization service cannot be reached
+     */
     EditorialScope.Grants current(Operation operation);
+
+    /**
+     * The authorization service required to establish the effective grants is unavailable. Callers fail closed and
+     * report the outage without retrying under weaker permissions.
+     */
+    final class UnavailableException extends RuntimeException {
+        public UnavailableException() {
+            super("Editorial authorization service unavailable", null, false, false);
+        }
+    }
 }

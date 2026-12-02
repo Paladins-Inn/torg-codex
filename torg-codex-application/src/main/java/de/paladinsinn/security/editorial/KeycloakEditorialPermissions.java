@@ -3,6 +3,7 @@ package de.paladinsinn.security.editorial;
 import de.paladinsinn.torg.codex.application.port.out.EditorialActorPort;
 import de.paladinsinn.torg.codex.application.port.out.EditorialIdentityPort;
 import de.paladinsinn.torg.codex.application.port.out.EditorialPermissionsPort;
+import de.paladinsinn.torg.codex.application.port.out.EditorialPermissionsPort.UnavailableException;
 import de.paladinsinn.torg.codex.application.port.out.EditorialPublicationResources;
 import de.paladinsinn.torg.codex.domain.access.EditorialScope;
 import lombok.RequiredArgsConstructor;
@@ -15,7 +16,9 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 
 import org.springframework.security.oauth2.core.oidc.StandardClaimNames;
 import java.time.Instant;
@@ -125,8 +128,11 @@ public final class KeycloakEditorialPermissions implements EditorialPermissionsP
                         .headers(h -> h.setBearerAuth(((EditorialBrowserUser) auth.getPrincipal()).accessToken))
                         .body(form).retrieve().body(new ParameterizedTypeReference<List<Map<String, Object>>>() {
                         });
-            } catch (org.springframework.web.client.RestClientException failure) {
-                throw denied();
+            } catch (HttpClientErrorException refused) {
+                // Keycloak refuses the ticket exchange when no policy grants the requested scopes: no grants.
+                permissions = List.of();
+            } catch (RestClientException failure) {
+                throw new UnavailableException();
             }
         }
         if (!(permissions instanceof List<?> list)) {
@@ -144,23 +150,33 @@ public final class KeycloakEditorialPermissions implements EditorialPermissionsP
         return new EditorialScope.Grants(false, ids);
     }
 
+    /**
+     * Requests an UMA permission ticket for the caller's eligible publication resources and the operation only; the
+     * requested record is never inspected.
+     * @throws UnavailableException when the Protection API cannot issue a usable ticket
+     */
     String ticket(Eligible eligible, Operation operation) {
         var form = new LinkedMultiValueMap<String, String>();
         form.add("grant_type", "client_credentials");
-        var pat = client.post().uri(tokenUri()).contentType(MediaType.APPLICATION_FORM_URLENCODED)
-                .headers(h -> h.setBasicAuth(provider.audience(), provider.protection.getClientSecret()))
-                .body(form).retrieve().body(Map.class);
-        if (pat == null || !(pat.get("access_token") instanceof String token) || token.isBlank()) {
-            throw denied();
+        try {
+            var pat = client.post().uri(tokenUri()).contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .headers(h -> h.setBasicAuth(provider.audience(), provider.protection.getClientSecret()))
+                    .body(form).retrieve().body(Map.class);
+            if (pat == null || !(pat.get("access_token") instanceof String token) || token.isBlank()) {
+                throw new UnavailableException();
+            }
+            var request = eligible.resources.values().stream().map(id -> Map.of(
+                    "resource_id", id, "resource_scopes", List.of(scope(operation)))).toList();
+            var result = client.post().uri(provider.issuer() + "/authz/protection/permission")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .headers(h -> h.setBearerAuth(token)).body(request).retrieve().body(Map.class);
+            if (result == null || !(result.get("ticket") instanceof String ticket) || !ticket.matches("[A-Za-z0-9._~-]+")) {
+                throw new UnavailableException();
+            }
+            return ticket;
+        } catch (RestClientException failure) {
+            throw new UnavailableException();
         }
-        var request = eligible.resources.values().stream().map(id -> Map.of(
-                "resource_id", id, "resource_scopes", List.of(scope(operation)))).toList();
-        var result = client.post().uri(provider.issuer() + "/authz/protection/permission").contentType(MediaType.APPLICATION_JSON)
-                .headers(h -> h.setBearerAuth(token)).body(request).retrieve().body(Map.class);
-        if (result == null || !(result.get("ticket") instanceof String ticket) || !ticket.matches("[A-Za-z0-9._~-]+")) {
-            throw denied();
-        }
-        return ticket;
     }
 
     private String tokenUri() {

@@ -29,24 +29,100 @@ It will be deleted with the removal of the account.
 
 Each editor is mapped to a local UUID through a unique `(issuer, subject)` pair.
 The verified OIDC `issuer` and `subject` are stored unencrypted.
-They are a pseudonymous identifier, not credentials: neither can be used to sign in without the identity provider's secrets, which Torg Codex never holds. ADR-009 field encryption therefore does not apply.
+They are a pseudonymous identifier, not credentials: neither can be used to sign in without the identity provider's secrets, which Torg Codex never holds. {adr-009} field encryption therefore does not apply.
 The pair is still personal data and follows the retention rules above.
+Role assignments, UMA grants, tokens and IdP sessions are never stored locally; they live only at the identity provider and are outside the local retention rules (see xref:arc42:page$08_concepts/rbac.adoc[Role based access control]).
 
+==== External key and secret configuration
+
+Token signatures are verified with the issuer's published JWKS; no signing key is deployed with the application.
+The OIDC client secrets (`EDITORIAL_BROWSER_CLIENT_SECRET`, `EDITORIAL_PROTECTION_CLIENT_SECRET`), the database credentials and any {adr-009} encryption keys are supplied as deployment secrets (for example Kubernetes Secrets mounted as environment variables) and rotated there.
+They never appear in source control, images, logs or metrics.
+Editorial logs and the `torg.codex.editorial.operations` timer carry only the operation, category and outcome; never record identities, source, drafts, tokens, subjects or display names.
+
+==== Audit reviewers
+
+Successful editorial writes append a metadata-only audit row (actor UUID, target category and UUID, time, action and resulting revision) in the same transaction.
 After running `db-updater`, the database owner provisions the audit view role
 with `operations/postgresql/provision-audit-reviewer.sql` from `torg-codex-data`.
 Grant `torg_editorial_audit_reviewer` only to authorized operational reviewers
 with no other catalog privileges. It permits `SELECT` on
-`torg_editorial_audit_review`, not on the identity or audit tables.
+`torg_editorial_audit_review`, not on the identity or audit tables, so reviewers
+see actor UUIDs but never the `(issuer, subject)` pair. Neither the admin browser
+nor the admin API exposes the audit; resolving an actor UUID to a person is a
+separate, documented request to the identity owner.
 
-Run the application image as a one-shot Job with
-`--torg.codex.job=editorial-account-close`, `editorial-account-hold` or
-`editorial-account-release` and `--torg.codex.job.account=<local UUID>`.
-Schedule `--torg.codex.job=editorial-account-purge` without an account argument.
-Restrict execution and deployment credentials to authorized operators. Closure
-blocks the account immediately; removing an IdP role does not close it. The
-three-year deadline uses the UTC calendar. Purge skips holds and deletes the
-identity and its audit together without deleting catalog content. Failure or
-an unknown job returns a nonzero process status; no job starts a web server.
+==== Account jobs
+
+The application image runs one-shot operational jobs when started with
+`--torg.codex.job=<name>`. The job runs without a web server, scheduler or
+migration, logs only the job name, count and outcome, and exits with status `0`
+on success and nonzero on failure, on an unknown job name or a wrong account
+argument. Without the parameter the image starts the normal web application.
+
+[cols="1,1,3"]
+|===
+| Job | Argument | Effect
+
+| `editorial-account-close`
+| `--torg.codex.job.account=<local UUID>`
+| Closes the account now and sets its purge deadline three years later (UTC calendar). Both surfaces deny the account immediately, regardless of valid role claims.
+
+| `editorial-account-hold`
+| `--torg.codex.job.account=<local UUID>`
+| Places an authorized retention hold (litigation or written agreement); purge skips the account.
+
+| `editorial-account-release`
+| `--torg.codex.job.account=<local UUID>`
+| Removes the hold; the original deadline applies again.
+
+| `editorial-account-purge`
+| none (an account argument is rejected)
+| Deletes, in one transaction, every closed, unheld identity whose deadline has passed together with its audit rows. Catalog content stays unchanged.
+|===
+
+Restrict job execution and the database credentials to authorized operators.
+Run close, hold and release as ad-hoc Kubernetes Jobs; schedule the purge daily:
+
+[source,yaml]
+----
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: torg-codex-editorial-account-purge
+spec:
+  schedule: "17 3 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: purge
+              image: quay.io/paladins-inn/torg-codex:<release>
+              args: ["--torg.codex.job=editorial-account-purge"]
+              envFrom:
+                - secretRef:
+                    name: torg-codex-database
+----
+
+==== Closure, hold and purge procedure
+
+. Deprovision the person at the identity provider first: remove the editorial
+  client roles and UMA policies and disable or delete the IdP user. Removing a
+  role alone does not close the local account, and unexpired credentials may
+  stay usable until they expire.
+. Close the local account with `editorial-account-close`. The account stays
+  blocked until it is purged.
+. If a lawsuit is ongoing or expected, or the owner agreed in writing, apply
+  `editorial-account-hold`; release it with `editorial-account-release` when the
+  reason ends.
+. The scheduled `editorial-account-purge` deletes the identity and its audit
+  together three years after closure unless a hold applies. Afterwards no local
+  link remains; a later login of the same IdP identity creates a new account with
+  a new UUID and no connection to the deleted audit.
 
 == Public Data
 

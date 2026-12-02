@@ -19,7 +19,9 @@ public final class EditorialCatalogException extends RuntimeException {
         /** Invalid fields or markup. */
         INVALID,
         /** Uniqueness or related-record conflict. */
-        CONFLICT
+        CONFLICT,
+        /** A required authorization service is unavailable; nothing was read or changed. */
+        UNAVAILABLE
     }
 
     private final Reason reason;
@@ -50,6 +52,11 @@ public final class EditorialCatalogException extends RuntimeException {
 
     public static EditorialCatalogException conflict(List<EditorialCatalog.Issue> issues) {
         return new EditorialCatalogException(Reason.CONFLICT, "The change conflicts with an existing record.", issues);
+    }
+
+    public static EditorialCatalogException unavailable() {
+        return new EditorialCatalogException(Reason.UNAVAILABLE,
+                "Editorial permissions cannot be checked right now. Try again later.", List.of());
     }
 
     public Reason reason() {

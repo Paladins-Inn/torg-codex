@@ -70,6 +70,36 @@ missing, wrong-category and out-of-scope selections fail with safe, identical me
 for the last three, without partial change; through the API the lookups offer only eligible
 typed targets, and a mixed or stale multi-record move advances no revision.
 
+### US4 parity checkpoint (T041, 2026-12-02)
+
+`EditorialSecurityIT` (12 tests, suite `secured`, seeded per test because its
+annotation-based WireMock issuer is only known after start) and
+`EditorialApiContractIT` (19 tests) ran through the production chains: real OIDC
+authorization-code callbacks, signed test JWTs validated by the resource server,
+UMA exchanges and tickets from WireMock stubs, no permissive filter. Red first:
+5 failures (browser UMA outage answered `403`, a refused browser exchange denied
+the whole operation instead of granting nothing, a rejected bearer token had no
+problem body, no operation telemetry); all green after T039. The combined
+acceptance run (551 tests, 0 failures, 0 Checkstyle violations) included the
+reader characterization replay, DRM differential and web UI differential suites.
+
+| Identity | Spells found (API = browser) | Read, validate, preview, save |
+|---|---|---|
+| Chief | 3–8 | all allowed, including the unresolved legacy record |
+| A-only | 4 | `404` on both surfaces for marker-free A+B (5), A+B with markers (6) and A with positive/negated B markers (7); a B marker of either polarity is `403` |
+| A+B | 4–7 | allowed; saving a negated B marker on the marker-free shared record succeeds |
+| Non-editor / unknown publication role | — | API `403`; browser callback `401` / every page `403` |
+| Role without UMA permission | none | empty search and `404` (RPT without permission, refused browser exchange); plain token gets the same UMA challenge for hidden, missing and visible records |
+| Permission service down | — | `503` on both surfaces without draft; an RPT still works |
+
+Expired credentials are rejected (`401`, no redirect); a draft opened before the
+browser deadline is redirected to sign-in on save, and renewed claims without the
+role return `404` for save and preview without echoing it. Readers saw the same
+responses anonymously, with an admin bearer token and with an admin session, and
+`/login` stayed available. Logs carried no draft text, source, token or subject;
+`torg.codex.editorial.operations` (`operation`, `area`, `outcome`) and ECS events
+recorded the results. US5 rendering parity remains with its own checkpoint.
+
 ## End-to-end scenario
 
 Use the [behavior contract](contracts/editorial-behavior.md) and [REST contract](contracts/admin-catalog.openapi.yaml). Configure a local Keycloak realm using test-only credentials, a separate admin browser client and API audience, and short-lived roles-bearing credentials. Create two synthetic publications `fixture-a`/`fixture-b` and identities for chief (`ROLE_CHIEF_EDITOR`), A-only (`ROLE_EDITOR_fixture-a`), A+B (both publication roles), and non-editor (neither role form). Provide a free-tier record with both positive and negative B conditions, a paid-only A record, shared A+B records with and without DRM markers, and one example of each collection type. Provision both role-backed publication permissions needed to edit the free-tier example; include a role without its corresponding UMA scope in the denial fixtures.

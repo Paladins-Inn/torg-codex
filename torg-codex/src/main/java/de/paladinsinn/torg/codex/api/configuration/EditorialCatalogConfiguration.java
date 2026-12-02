@@ -32,10 +32,12 @@ import de.paladinsinn.torg.codex.domain.model.SpellList;
 import de.paladinsinn.torg.codex.domain.model.Tag;
 import de.paladinsinn.torg.codex.domain.model.Threat;
 import de.paladinsinn.torg.codex.domain.model.Vehicle;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.core.ResolvableType;
 
 import java.util.EnumMap;
@@ -46,7 +48,8 @@ import java.util.Optional;
  * Composition root of the editorial use cases shared by the admin browser and API. It binds the restricted
  * queries of the 14 product-bound areas, the public reference queries, the effective editorial permissions, the
  * transactional write port, the relationship lookup and the publication registry through interface types only. Without editorial
- * credentials (non-web contexts) every operation fails closed and nothing is registered.
+ * credentials (non-web contexts) every operation fails closed and nothing is registered. Both admin surfaces receive
+ * the observed operations, which record low-cardinality results without source, credentials or subject identifiers.
  */
 @Configuration
 public class EditorialCatalogConfiguration {
@@ -101,6 +104,17 @@ public class EditorialCatalogConfiguration {
     @Bean
     EditorialDraftPreview editorialPreview(EditorialCatalogService editorialCatalog, TorgMarkupService markupService) {
         return new EditorialDraftPreview(editorialCatalog, markupService);
+    }
+
+    /**
+     * The editorial use cases as injected into both admin surfaces: every operation records its low-cardinality
+     * result (Micrometer and ECS) and an unavailable authorization service fails closed as a shared outcome.
+     */
+    @Bean
+    @Primary
+    ObservedEditorialCatalog editorialOperations(EditorialCatalogService editorialCatalog,
+                                                 EditorialDraftPreview editorialPreview, MeterRegistry meters) {
+        return new ObservedEditorialCatalog(editorialCatalog, editorialPreview, meters);
     }
 
     private static EditorialPermissionsPort grants(ObjectProvider<EditorialPermissionsPort> permissions) {

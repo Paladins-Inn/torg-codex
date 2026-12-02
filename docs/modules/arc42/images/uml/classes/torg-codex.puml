@@ -1255,11 +1255,17 @@ interface EditorialActorPort {
 
 
 class EditorialApiErrors {
+	{field} {static} -ADMIN_API : String
 	{method} ~editorial ( failure : EditorialCatalogException ) : ResponseEntity
+	{method} +getOrder () : int
 	{method} ~mismatch ( failure : MethodArgumentTypeMismatchException ) : ResponseEntity
 	{method} ~missingRevision () : ResponseEntity
+	{method}  {static} -notFound ( response : HttpServletResponse ) : void
 	{method}  {static} ~problem ( status : HttpStatus , code : String , message : String , issues : List ) : ResponseEntity
+	{method} +resolveException ( request : HttpServletRequest , response : HttpServletResponse , handler : Object , failure : Exception ) : ModelAndView
+	{method}  {static} +status ( reason : Reason ) : HttpStatus
 	{method} ~unreadable () : ResponseEntity
+	{method}  {static} -write ( response : HttpServletResponse , status : HttpStatus , code : String , message : String ) : void
 }
 
 
@@ -1346,6 +1352,7 @@ class EditorialCatalogApiController {
 
 class EditorialCatalogConfiguration {
 	{method} ~editorialCatalog ( sources : EditorialSources , permissions : ObjectProvider , actors : ObjectProvider , writer : EditorialCatalogWritePort , references : EditorialReferenceLookup , registry : ObjectProvider , relationships : EditorialRelationships ) : EditorialCatalogService
+	{method} ~editorialOperations ( editorialCatalog : EditorialCatalogService , editorialPreview : EditorialDraftPreview , meters : MeterRegistry ) : ObservedEditorialCatalog
 	{method} ~editorialPreview ( editorialCatalog : EditorialCatalogService , markupService : TorgMarkupService ) : EditorialDraftPreview
 	{method} ~editorialRelationships ( sources : EditorialSources , lookup : EditorialRelationshipLookup , writer : EditorialCatalogWritePort ) : EditorialRelationships
 	{method} ~editorialSources ( beans : ListableBeanFactory , publicationCatalogQuery : CatalogQuery , articleCatalogQuery : CatalogQuery , tagCatalogQuery : CatalogQuery , permissions : ObjectProvider ) : EditorialSources
@@ -1362,6 +1369,7 @@ class EditorialCatalogController {
 	{field} {static} -MODEL : String
 	{field} {static} -NOT_FOUND : String
 	{field} {static} -REVISION : Pattern
+	{field} {static} -UNAVAILABLE : String
 	{method}  {static} -areas ( current : String ) : List
 	{method} -assignable ( area : String , fields : List , record : UUID ) : List
 	{method} -chrome ( title : String , request : HttpServletRequest ) : Chrome
@@ -1373,6 +1381,7 @@ class EditorialCatalogController {
 	{method} +home () : String
 	{method}  {static} -label ( area : String ) : String
 	{method} +list ( area : String , query : String , offset : int , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
+	{method} -lost ( failure : EditorialCatalogException , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
 	{method} -notFound ( model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
 	{method} -page ( record : Record , revision : String , draft : MultiValueMap , messages : List , saved : boolean , preview : Preview , request : HttpServletRequest ) : EditPage
 	{method} +preview ( area : String , id : UUID , form : MultiValueMap , htmx : String , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
@@ -1383,6 +1392,7 @@ class EditorialCatalogController {
 	{method} +save ( area : String , id : UUID , form : MultiValueMap , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
 	{method}  {static} -singular ( area : String ) : String
 	{method}  {static} -status ( failure : EditorialCatalogException ) : HttpStatus
+	{method} -unavailable ( model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
 }
 
 
@@ -1394,6 +1404,7 @@ class EditorialCatalogException {
 	{method}  {static} +notFound () : EditorialCatalogException
 	{method} +reason () : Reason
 	{method}  {static} +stale () : EditorialCatalogException
+	{method}  {static} +unavailable () : EditorialCatalogException
 }
 
 
@@ -3943,6 +3954,7 @@ enum Reason {
 	{field} +INVALID
 	{field} +NOT_FOUND
 	{field} +STALE
+	{field} +UNAVAILABLE
 }
 
 
@@ -5116,6 +5128,10 @@ class Unavailable {
 	{method} +equals ( o : Object ) : boolean
 	{method} +hashCode () : int
 	{method} +toString () : String
+}
+
+
+class UnavailableException {
 }
 
 

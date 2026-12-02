@@ -1,5 +1,6 @@
 package de.paladinsinn.torg.codex.web.admin;
 
+import de.paladinsinn.torg.codex.api.admin.EditorialApiErrors;
 import de.paladinsinn.torg.codex.application.port.in.EditorialCatalog;
 import de.paladinsinn.torg.codex.application.port.in.EditorialCatalogException;
 import de.paladinsinn.torg.codex.application.port.in.EditorialPreview;
@@ -37,7 +38,8 @@ import java.util.regex.Pattern;
  * read-only labels with explicit remove controls and the eligible records as explicit add controls; hidden member
  * IDs are never serialized. Every request goes through the shared {@link EditorialCatalog} rules; drafts are
  * only echoed back while the editor is still authorized for the record, and a missing or out-of-scope record
- * shows no draft.
+ * shows no draft. Outcomes use the status mapping shared with the admin API; when the authorization service is
+ * unavailable the page fails closed with {@code 503} and without the draft.
  */
 @Controller
 @RequiredArgsConstructor
@@ -47,6 +49,7 @@ public class EditorialCatalogController {
     private static final String EDIT = "admin/pages/catalogEdit";
     private static final String NOT_FOUND = "admin/pages/catalogNotFound";
     private static final String DENIED = "admin/pages/catalogDenied";
+    private static final String UNAVAILABLE = "admin/pages/catalogUnavailable";
     private static final Pattern REVISION = Pattern.compile("0|[1-9][0-9]{0,18}");
     private static final int CHOICES = EditorialCatalog.MAX_PAGE_SIZE;
     private final EditorialCatalog catalog;
@@ -72,7 +75,7 @@ public class EditorialCatalogController {
                             .toList(), next, areas(area)));
             return "admin/pages/catalogList";
         } catch (EditorialCatalogException failure) {
-            return notFound(model, request, response);
+            return lost(failure, model, request, response);
         }
     }
 
@@ -95,6 +98,9 @@ public class EditorialCatalogController {
             request.setAttribute(View.RESPONSE_STATUS_ATTRIBUTE, HttpStatus.SEE_OTHER);
             return "redirect:" + BASE + area + "/" + record.summary().id() + "?saved=1";
         } catch (EditorialCatalogException failure) {
+            if (failure.reason() == EditorialCatalogException.Reason.UNAVAILABLE) {
+                return unavailable(model, request, response);
+            }
             try {
                 var message = new EditorialViews.Message("danger", failure.getMessage(), problems(failure));
                 model.addAttribute(MODEL, creationPage(area, form, List.of(message), null, request));
@@ -115,8 +121,9 @@ public class EditorialCatalogController {
             preview = EditorialForms.preview(previews.preview(area, null,
                     EditorialForms.change(form, catalog.fields(area, null))));
         } catch (EditorialCatalogException failure) {
-            if (failure.reason() == EditorialCatalogException.Reason.NOT_FOUND) {
-                return notFound(model, request, response);
+            if (failure.reason() == EditorialCatalogException.Reason.NOT_FOUND
+                    || failure.reason() == EditorialCatalogException.Reason.UNAVAILABLE) {
+                return lost(failure, model, request, response);
             }
             preview = new EditorialViews.Preview("UNAVAILABLE", List.of(), List.of(), problems(failure));
         }
@@ -144,7 +151,7 @@ public class EditorialCatalogController {
                     null, request));
             return EDIT;
         } catch (EditorialCatalogException failure) {
-            return notFound(model, request, response);
+            return lost(failure, model, request, response);
         }
     }
 
@@ -177,8 +184,9 @@ public class EditorialCatalogController {
             var change = EditorialForms.change(form, catalog.fields(area, id));
             preview = EditorialForms.preview(previews.preview(area, id, change));
         } catch (EditorialCatalogException failure) {
-            if (failure.reason() == EditorialCatalogException.Reason.NOT_FOUND) {
-                return notFound(model, request, response);
+            if (failure.reason() == EditorialCatalogException.Reason.NOT_FOUND
+                    || failure.reason() == EditorialCatalogException.Reason.UNAVAILABLE) {
+                return lost(failure, model, request, response);
             }
             preview = new EditorialViews.Preview("UNAVAILABLE", List.of(), List.of(), problems(failure));
         }
@@ -193,7 +201,7 @@ public class EditorialCatalogController {
                     List.of(), false, preview, request));
             return EDIT;
         } catch (EditorialCatalogException failure) {
-            return notFound(model, request, response);
+            return lost(failure, model, request, response);
         }
     }
 
@@ -208,14 +216,15 @@ public class EditorialCatalogController {
 
     private String retry(String area, UUID id, MultiValueMap<String, String> form, EditorialCatalogException failure,
                          Exchange exchange) {
-        if (failure.reason() == EditorialCatalogException.Reason.NOT_FOUND) {
-            return notFound(exchange.model(), exchange.request(), exchange.response());
+        if (failure.reason() == EditorialCatalogException.Reason.NOT_FOUND
+                || failure.reason() == EditorialCatalogException.Reason.UNAVAILABLE) {
+            return lost(failure, exchange.model(), exchange.request(), exchange.response());
         }
         EditorialCatalog.Record current;
         try {
             current = catalog.read(area, id);
         } catch (EditorialCatalogException lost) {
-            return notFound(exchange.model(), exchange.request(), exchange.response());
+            return lost(lost, exchange.model(), exchange.request(), exchange.response());
         }
         exchange.response().setStatus(status(failure).value());
         String revision = form.getFirst(EditorialForms.REVISION);
@@ -277,11 +286,26 @@ public class EditorialCatalogController {
     private String failure(EditorialCatalogException failure, Model model, HttpServletRequest request,
                            HttpServletResponse response) {
         if (failure.reason() != EditorialCatalogException.Reason.DENIED) {
-            return notFound(model, request, response);
+            return lost(failure, model, request, response);
         }
         response.setStatus(HttpStatus.FORBIDDEN.value());
         model.addAttribute(MODEL, chrome("Not allowed", request));
         return DENIED;
+    }
+
+    /** A record that cannot be shown: missing or out of scope, or permissions that cannot be checked; no draft is echoed. */
+    private String lost(EditorialCatalogException failure, Model model, HttpServletRequest request,
+                        HttpServletResponse response) {
+        if (failure.reason() == EditorialCatalogException.Reason.UNAVAILABLE) {
+            return unavailable(model, request, response);
+        }
+        return notFound(model, request, response);
+    }
+
+    private String unavailable(Model model, HttpServletRequest request, HttpServletResponse response) {
+        response.setStatus(HttpStatus.SERVICE_UNAVAILABLE.value());
+        model.addAttribute(MODEL, chrome("Temporarily unavailable", request));
+        return UNAVAILABLE;
     }
 
     private String notFound(Model model, HttpServletRequest request, HttpServletResponse response) {
@@ -305,13 +329,7 @@ public class EditorialCatalogController {
     }
 
     private static HttpStatus status(EditorialCatalogException failure) {
-        return switch (failure.reason()) {
-            case NOT_FOUND -> HttpStatus.NOT_FOUND;
-            case DENIED -> HttpStatus.FORBIDDEN;
-            case STALE -> HttpStatus.PRECONDITION_FAILED;
-            case INVALID -> HttpStatus.UNPROCESSABLE_CONTENT;
-            case CONFLICT -> HttpStatus.CONFLICT;
-        };
+        return EditorialApiErrors.status(failure.reason());
     }
 
     private static String label(String area) {

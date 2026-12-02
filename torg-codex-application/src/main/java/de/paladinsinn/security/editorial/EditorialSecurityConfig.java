@@ -2,6 +2,7 @@ package de.paladinsinn.security.editorial;
 
 import de.paladinsinn.torg.codex.application.port.out.EditorialIdentityPort;
 import de.paladinsinn.torg.codex.application.port.out.EditorialPermissionsPort.Operation;
+import de.paladinsinn.torg.codex.application.port.out.EditorialPermissionsPort.UnavailableException;
 import de.paladinsinn.torg.codex.application.port.out.EditorialPublicationRegistry;
 import de.paladinsinn.torg.codex.application.port.out.EditorialPublicationResources;
 import jakarta.servlet.FilterChain;
@@ -57,6 +58,7 @@ import static jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED;
 @lombok.RequiredArgsConstructor
 public class EditorialSecurityConfig {
     private static final String START = "/admin/oauth2/authorization/editorial";
+    private static final String WWW_AUTHENTICATE = "WWW-Authenticate";
     private static final String API_MEDIA_TYPE = "application/vnd.1.3.6.1.4.1.33132.1.v1+json";
     private static final int API_CHAIN_ORDER = -2;
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
@@ -102,13 +104,22 @@ public class EditorialSecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(AbstractHttpConfigurer::disable).requestCache(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
-                .exceptionHandling(e -> e.authenticationEntryPoint((req, res, ex) -> problem(res, SC_UNAUTHORIZED))
-                        .accessDeniedHandler((req, res, ex) -> problem(res, SC_FORBIDDEN)));
+                .exceptionHandling(e -> e.authenticationEntryPoint((req, res, ex) -> {
+                            res.setHeader(WWW_AUTHENTICATE, "Bearer");
+                            problem(res, SC_UNAUTHORIZED, "unauthorized");
+                        })
+                        .accessDeniedHandler((req, res, ex) -> problem(res, SC_FORBIDDEN, "denied")));
         if (!provider.configured()) {
             return disabled(http, SC_UNAUTHORIZED);
         }
         http.oauth2ResourceServer(o -> o.jwt(j -> j.decoder(provider::decode).jwtAuthenticationConverter(jwt ->
-                        new JwtAuthenticationToken(jwt, permissions.roles(jwt.getClaims())))))
+                        new JwtAuthenticationToken(jwt, permissions.roles(jwt.getClaims()))))
+                        // Rejected bearer credentials (malformed, expired, wrong audience or token use).
+                        .authenticationEntryPoint((req, res, ex) -> {
+                            res.setHeader(WWW_AUTHENTICATE, "Bearer error=\"invalid_token\"");
+                            problem(res, SC_UNAUTHORIZED, "invalid-token");
+                        })
+                        .accessDeniedHandler((req, res, ex) -> problem(res, SC_FORBIDDEN, "denied")))
                 .addFilterBefore(new OncePerRequestFilter() {
                     @Override
                     protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
@@ -120,19 +131,26 @@ public class EditorialSecurityConfig {
                                 if (!eligible.chief() && !jwt.getToken().hasClaim("authorization")) {
                                     var op = "GET".equals(req.getMethod()) || "HEAD".equals(req.getMethod()) ? Operation.READ : Operation.WRITE;
                                     var ticket = permissions.ticket(eligible, op);
-                                    res.setHeader("WWW-Authenticate", "UMA as_uri=\"" + provider.issuer() + "\", ticket=\"" + ticket + "\"");
-                                    problem(res, SC_UNAUTHORIZED);
+                                    res.setHeader(WWW_AUTHENTICATE, "UMA as_uri=\"" + provider.issuer() + "\", ticket=\"" + ticket + "\"");
+                                    problem(res, SC_UNAUTHORIZED, "permission-ticket");
                                     return;
                                 }
                             } catch (AccessDeniedException denied) {
-                                problem(res, SC_FORBIDDEN);
+                                problem(res, SC_FORBIDDEN, "denied");
                                 return;
                             } catch (RuntimeException unavailable) {
-                                problem(res, SC_SERVICE_UNAVAILABLE);
+                                problem(res, SC_SERVICE_UNAVAILABLE, "unavailable");
                                 return;
                             }
                         }
-                        chain.doFilter(req, res);
+                        try {
+                            chain.doFilter(req, res);
+                        } catch (ServletException | RuntimeException failure) {
+                            if (!unavailable(failure) || res.isCommitted()) {
+                                throw failure;
+                            }
+                            problem(res, SC_SERVICE_UNAVAILABLE, "unavailable");
+                        }
                     }
                 }, AuthorizationFilter.class)
                 .authorizeHttpRequests(a -> a.anyRequest().authenticated());
@@ -206,7 +224,14 @@ public class EditorialSecurityConfig {
                                 return;
                             }
                         }
-                        chain.doFilter(req, res);
+                        try {
+                            chain.doFilter(req, res);
+                        } catch (ServletException | RuntimeException failure) {
+                            if (!unavailable(failure) || res.isCommitted()) {
+                                throw failure;
+                            }
+                            res.setStatus(SC_SERVICE_UNAVAILABLE);
+                        }
                     }
                 }, AuthorizationFilter.class)
                 .authorizeHttpRequests(a -> a.anyRequest().access((auth, req) ->
@@ -238,13 +263,23 @@ public class EditorialSecurityConfig {
         }
     }
 
-    /** Writes a machine-readable outcome of the admin API without protected details or redirects. */
-    private static void problem(HttpServletResponse res, int status) throws IOException {
-        String code = switch (status) {
-            case SC_UNAUTHORIZED -> "unauthorized";
-            case SC_FORBIDDEN -> "denied";
-            default -> "unavailable";
-        };
+    /** Whether a failure escaping the admin surfaces was caused by an unavailable authorization service. */
+    private static boolean unavailable(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof UnavailableException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Writes a machine-readable outcome of the admin API without protected details or redirects. Codes distinguish
+     * missing ({@code unauthorized}) and rejected ({@code invalid-token}) credentials, the target-independent UMA
+     * challenge ({@code permission-ticket}), operation denial ({@code denied}) and an unavailable authorization
+     * service ({@code unavailable}).
+     */
+    private static void problem(HttpServletResponse res, int status, String code) throws IOException {
         res.setStatus(status);
         res.setHeader("Cache-Control", "private, no-store");
         res.setContentType(API_MEDIA_TYPE);
