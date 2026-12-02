@@ -35,7 +35,9 @@ import java.util.function.Function;
  * after the field, reference and markup rules accepted the draft. Only editors-in-chief create publications,
  * articles and tags or change storefront identifiers; publication Codex IDs are immutable. Saves go through the
  * transactional {@link EditorialCatalogWritePort}; committed publications are then registered as protected
- * resources, which grants nobody access by itself.
+ * resources, which grants nobody access by itself. Collection memberships change through UUID deltas that
+ * {@link EditorialRelationships} validates for the collection and every affected record; they are saved in the
+ * same transaction as the collection.
  */
 @RequiredArgsConstructor
 public final class EditorialCatalogService implements EditorialCatalog {
@@ -48,14 +50,17 @@ public final class EditorialCatalogService implements EditorialCatalog {
     private final EditorialCatalogWritePort writer;
     private final EditorialReferenceLookup references;
     private final EditorialPublicationRegistry registry;
+    private final EditorialRelationships relationships;
 
     /**
      * An authorized and validated draft.
      * @param area category
      * @param saved the stored record, or {@code null} for a creation
      * @param proposed the proposed record
+     * @param relations the authorized relationship changes
      */
-    record Draft(CatalogArea area, CatalogEntry saved, CatalogEntry proposed) {
+    record Draft(CatalogArea area, CatalogEntry saved, CatalogEntry proposed,
+                 EditorialCatalogWritePort.Relations relations) {
     }
 
     @Override
@@ -85,7 +90,8 @@ public final class EditorialCatalogService implements EditorialCatalog {
         // Read the revision first: a concurrent save then yields a newer source with an older revision, which
         // makes a later update fail as stale instead of silently overwriting.
         long revision = writer.revision(category, id).orElseThrow(EditorialCatalogException::notFound);
-        return record(source(category, id), revision);
+        CatalogEntry entry = source(category, id);
+        return record(entry, entry, revision);
     }
 
     @Override
@@ -94,16 +100,18 @@ public final class EditorialCatalogService implements EditorialCatalog {
         UUID actor = actor();
         UUID id;
         try {
-            id = writer.create(draft.area(), draft.proposed(), actor);
+            id = writer.create(draft.area(), draft.proposed(), draft.relations(), actor);
         } catch (EditorialCatalogWritePort.ConflictException conflict) {
             throw EditorialCatalogException.conflict(List.of(new Issue(conflict.field(), "duplicate",
                     "This identifier is already used by another record.")));
+        } catch (EditorialCatalogWritePort.RelatedConflictException related) {
+            throw relatedConflict();
         } catch (EditorialCatalogWritePort.RejectedWriteException rejected) {
             throw rejected();
         }
         CatalogEntry created = EditorialFields.withId(draft.proposed(), id);
         register(created);
-        return record(created, 0L);
+        return record(created, stored(draft.area(), created), 0L);
     }
 
     @Override
@@ -112,7 +120,7 @@ public final class EditorialCatalogService implements EditorialCatalog {
         UUID actor = actor();
         long revision;
         try {
-            revision = writer.update(draft.area(), draft.proposed(), expectedRevision, actor);
+            revision = writer.update(draft.area(), draft.proposed(), expectedRevision, draft.relations(), actor);
         } catch (EditorialCatalogWritePort.StaleRevisionException stale) {
             throw EditorialCatalogException.stale();
         } catch (EditorialCatalogWritePort.MissingRecordException missing) {
@@ -120,11 +128,13 @@ public final class EditorialCatalogService implements EditorialCatalog {
         } catch (EditorialCatalogWritePort.ConflictException conflict) {
             throw EditorialCatalogException.conflict(List.of(new Issue(conflict.field(), "duplicate",
                     "This identifier is already used by another record.")));
+        } catch (EditorialCatalogWritePort.RelatedConflictException related) {
+            throw relatedConflict();
         } catch (EditorialCatalogWritePort.RejectedWriteException rejected) {
             throw rejected();
         }
         register(draft.proposed());
-        return record(draft.proposed(), revision);
+        return record(draft.proposed(), stored(draft.area(), draft.proposed()), revision);
     }
 
     @Override
@@ -177,13 +187,14 @@ public final class EditorialCatalogService implements EditorialCatalog {
         references(category, merge.added(), issues);
         issues.addAll(new EditorialMarkupValidator(references).validate(EditorialFields.texts(saved),
                 EditorialFields.texts(merge.proposed())));
+        var relations = relationships.prepare(category, saved, change.relationships(), grants, issues);
         if (!issues.isEmpty()) {
             throw EditorialCatalogException.invalid(issues);
         }
         if (!grants.allows(merge.proposed())) {
             throw EditorialCatalogException.denied("The change refers to publications outside your editorial scope.");
         }
-        return new Draft(category, saved, merge.proposed());
+        return new Draft(category, saved, merge.proposed(), relations);
     }
 
     private void requireCreation(CatalogArea area, EditorialScope.Grants grants) {
@@ -239,6 +250,12 @@ public final class EditorialCatalogService implements EditorialCatalog {
         if (prop.isEmpty()) {
             throw invalid("field", "unknown-field", "Choose a reference field of the category.");
         }
+        if (EditorialFields.relationship(area, query.field()).isPresent()) {
+            CatalogEntry saved = query.record() == null ? null : source(area, query.record());
+            return relationships.choices(prop.get(), saved, query,
+                    permissions.current(EditorialPermissionsPort.Operation.WRITE),
+                    permissions.current(EditorialPermissionsPort.Operation.READ));
+        }
         CatalogArea target = area(prop.get().targetArea());
         if (target == CatalogArea.PUBLICATION) {
             return publications(query);
@@ -280,9 +297,21 @@ public final class EditorialCatalogService implements EditorialCatalog {
         return source(area).detail(id).orElseThrow(EditorialCatalogException::notFound);
     }
 
-    private static Record record(CatalogEntry entry, long revision) {
-        return new Record(new Summary(entry.catalogArea().slug(), entry.id(), entry.name()), revision,
-                EditorialFields.values(entry));
+    /** The record's values, with the relationship values of {@code members}, typically the stored state. */
+    private Record record(CatalogEntry entry, CatalogEntry members, long revision) {
+        Map<String, Object> values = new java.util.LinkedHashMap<>(EditorialFields.values(entry));
+        values.putAll(relationships.values(members));
+        return new Record(new Summary(entry.catalogArea().slug(), entry.id(), entry.name()), revision, values);
+    }
+
+    /** The committed record as the caller may read it now, falling back to the saved draft. */
+    private CatalogEntry stored(CatalogArea area, CatalogEntry saved) {
+        return source(area).detail(saved.id()).orElse(saved);
+    }
+
+    private static EditorialCatalogException relatedConflict() {
+        return EditorialCatalogException.conflict(List.of(new Issue("relationships", "related-changed",
+                "A related record was changed since the record was opened. Reload it and reconcile your changes.")));
     }
 
     private static EditorialCatalogException rejected() {

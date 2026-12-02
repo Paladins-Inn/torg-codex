@@ -47,8 +47,9 @@ import static de.paladinsinn.torg.codex.application.service.EditorialCodecs.leaf
 /**
  * Allowlisted, typed editorial field descriptors of all 17 catalog categories and the conversion between domain
  * records and editorial values. Omitted values keep the saved state; equivalent submissions are no change, so
- * untouched legacy source is preserved byte for byte. Collection memberships (list members, perk groups and
- * unlocking perks) are preserved and stay read-only until the collection operations of US3.
+ * untouched legacy source is preserved byte for byte. Collection memberships (list members, the perks of a group
+ * and unlocking perks) are relationship fields: they change only through UUID deltas validated by
+ * {@link EditorialRelationships}, and their values list only the members the caller may edit.
  */
 public final class EditorialFields {
     static final String NAME = "name";
@@ -58,6 +59,8 @@ public final class EditorialFields {
     static final String SLUG = "slug";
     static final String COSMS = "cosms";
     static final String TEXT = "text";
+    static final String PERKS = "perks";
+    static final String UNLOCKING_PERKS = "unlockingPerks";
     private static final UUID NEW_RECORD = new UUID(0L, 0L);
     private static final Pattern IDENTIFIER = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
     private static final int MAX_IDENTIFIER_LENGTH = 128;
@@ -74,8 +77,10 @@ public final class EditorialFields {
         CREATE_ONLY,
         /** Only by editors-in-chief, such as storefront identifiers. */
         CHIEF,
-        /** Never through this field; maintained by collection operations. */
-        NEVER
+        /** Never through this field. */
+        NEVER,
+        /** Only through relationship deltas, on creation and update. */
+        RELATION
     }
 
     /**
@@ -92,14 +97,14 @@ public final class EditorialFields {
                 Function<CatalogEntry, Object> getter) {
         Field field(boolean create, boolean chief) {
             boolean mutable = switch (access) {
-                case ALWAYS -> true;
+                case ALWAYS, RELATION -> true;
                 case CREATE_ONLY -> create;
                 case CHIEF -> chief;
                 case NEVER -> false;
             };
             List<String> choices = codec.kind() == Kind.ENUM ? EditorialCodecs.clearanceChoices() : List.of();
             return new Field(key, label, codec.kind(), required, mutable, codec.repeated(), choices, codec.children(),
-                    targetArea);
+                    targetArea, access == Access.RELATION);
         }
     }
 
@@ -168,20 +173,30 @@ public final class EditorialFields {
         return category(area).props().stream().map(prop -> prop.field(create, chief)).toList();
     }
 
-    /** Editorial values of a record. */
+    /** Editorial values of a record without its relationship fields, which depend on the caller's scope. */
     static Map<String, Object> values(CatalogEntry entry) {
         Map<String, Object> values = new LinkedHashMap<>();
-        category(entry.catalogArea()).props().forEach(prop -> values.put(prop.key(),
-                prop.codec().render(prop.getter().apply(entry))));
+        category(entry.catalogArea()).props().stream().filter(prop -> prop.access() != Access.RELATION)
+                .forEach(prop -> values.put(prop.key(), prop.codec().render(prop.getter().apply(entry))));
         return values;
+    }
+
+    /** Relationship fields of a category, in descriptor order. */
+    static List<Prop> relationships(CatalogArea area) {
+        return category(area).props().stream().filter(prop -> prop.access() == Access.RELATION).toList();
+    }
+
+    /** Relationship field of a category, if the key names one. */
+    static Optional<Prop> relationship(CatalogArea area, String key) {
+        return category(area).prop(key).filter(prop -> prop.access() == Access.RELATION);
     }
 
     /** Text-valued fields of a record, including nested ones, as scanned for Codex markup. */
     static Map<String, String> texts(CatalogEntry entry) {
         Map<String, String> texts = new LinkedHashMap<>();
         if (entry != null) {
-            category(entry.catalogArea()).props().forEach(prop -> prop.codec().texts(prop.key(),
-                    prop.getter().apply(entry), texts));
+            category(entry.catalogArea()).props().stream().filter(prop -> prop.access() != Access.RELATION)
+                    .forEach(prop -> prop.codec().texts(prop.key(), prop.getter().apply(entry), texts));
         }
         return texts;
     }
@@ -218,7 +233,8 @@ public final class EditorialFields {
         boolean create = saved == null;
         Map<String, Object> values = new LinkedHashMap<>();
         category.props().forEach(prop -> values.put(prop.key(), create ? prop.codec().empty() : prop.getter().apply(saved)));
-        change.relationships().keySet().forEach(key -> issues.add(unknown(key)));
+        change.relationships().keySet().stream().filter(key -> category.prop(key)
+                .filter(prop -> prop.access() == Access.RELATION).isEmpty()).forEach(key -> issues.add(unknown(key)));
         boolean denied = false;
         Map<String, Set<Object>> added = new LinkedHashMap<>();
         for (var entry : change.values().entrySet()) {
@@ -228,6 +244,10 @@ public final class EditorialFields {
                 continue;
             }
             Prop prop = found.get();
+            if (prop.access() == Access.RELATION) {
+                issues.add(issue(prop.key(), "relationship", "Change members with a relationship delta."));
+                continue;
+            }
             Object parsed = prop.codec().parse(prop.key(), entry.getValue(), issues);
             Object current = values.get(prop.key());
             if (parsed == INVALID || prop.codec().same(parsed, current)) {
@@ -357,8 +377,11 @@ public final class EditorialFields {
     }
 
     private static Prop unlockingPerks(Function<CatalogEntry, Object> getter) {
-        return new Prop("unlockingPerks", "Unlocking perks", EditorialCodecs.keys(Kind.REFERENCE), false, Access.NEVER,
-                CatalogArea.PERK.slug(), getter);
+        return relation(UNLOCKING_PERKS, "Unlocking perks", CatalogArea.PERK, getter);
+    }
+
+    private static Prop relation(String key, String label, CatalogArea target, Function<CatalogEntry, Object> getter) {
+        return new Prop(key, label, EditorialCodecs.keys(Kind.REFERENCE), false, Access.RELATION, target.slug(), getter);
     }
 
     private static Prop skills(Function<CatalogEntry, Object> getter) {
@@ -441,7 +464,8 @@ public final class EditorialFields {
     private static Category perkGroup() {
         return new Category(props(common(true),
                 markdown(TEXT, "Text", e -> ((PerkGroup) e).text()),
-                markdown("infos", "Additional information", e -> ((PerkGroup) e).infos())),
+                markdown("infos", "Additional information", e -> ((PerkGroup) e).infos()),
+                relation(PERKS, "Perks", CatalogArea.PERK, e -> Set.of())),
                 v -> new PerkGroup(v.id(), v.text(NAME), v.clearance(), set(v, PUBLICATIONS), v.text(TEXT), v.text("infos"),
                         v.slugSeed()));
     }
@@ -486,33 +510,37 @@ public final class EditorialFields {
                         v.text("duration"), v.text(TEXT), v.text("enhancements"), v.text("limitations"), v.slugSeed()));
     }
 
-    private static List<Prop> list(Function<CatalogEntry, Object> unlocking, Function<CatalogEntry, Object> text,
-                                   Function<CatalogEntry, Object> notes, Function<CatalogEntry, Object> disableIf) {
+    private static List<Prop> list(Prop members, Function<CatalogEntry, Object> unlocking,
+                                   Function<CatalogEntry, Object> text, Function<CatalogEntry, Object> notes,
+                                   Function<CatalogEntry, Object> disableIf) {
         return props(common(true), cosms(), unlockingPerks(unlocking), markdown(TEXT, "Text", text),
-                markdown("notes", "Notes", notes), text("disableIf", "Disable if", disableIf));
+                markdown("notes", "Notes", notes), text("disableIf", "Disable if", disableIf), members);
     }
 
     private static Category spellList() {
-        return new Category(list(e -> ((SpellList) e).unlockingPerks(), e -> ((SpellList) e).text(),
+        return new Category(list(relation("spells", "Spells", CatalogArea.SPELL, e -> ((SpellList) e).spells()),
+                e -> ((SpellList) e).unlockingPerks(), e -> ((SpellList) e).text(),
                 e -> ((SpellList) e).notes(), e -> ((SpellList) e).disableIf()),
                 v -> new SpellList(v.id(), v.text(NAME), v.clearance(), set(v, PUBLICATIONS), set(v, COSMS),
-                        set(v, "unlockingPerks"), v.kept(SpellList.class, SpellList::spells, List.of()), v.text(TEXT),
+                        set(v, UNLOCKING_PERKS), v.kept(SpellList.class, SpellList::spells, List.of()), v.text(TEXT),
                         v.text("notes"), v.text("disableIf"), v.slugSeed()));
     }
 
     private static Category miracleList() {
-        return new Category(list(e -> ((MiracleList) e).unlockingPerks(), e -> ((MiracleList) e).text(),
+        return new Category(list(relation("miracles", "Miracles", CatalogArea.MIRACLE, e -> ((MiracleList) e).miracles()),
+                e -> ((MiracleList) e).unlockingPerks(), e -> ((MiracleList) e).text(),
                 e -> ((MiracleList) e).notes(), e -> ((MiracleList) e).disableIf()),
                 v -> new MiracleList(v.id(), v.text(NAME), v.clearance(), set(v, PUBLICATIONS), set(v, COSMS),
-                        set(v, "unlockingPerks"), v.kept(MiracleList.class, MiracleList::miracles, List.of()), v.text(TEXT),
+                        set(v, UNLOCKING_PERKS), v.kept(MiracleList.class, MiracleList::miracles, List.of()), v.text(TEXT),
                         v.text("notes"), v.text("disableIf"), v.slugSeed()));
     }
 
     private static Category powerList() {
-        return new Category(list(e -> ((PowerList) e).unlockingPerks(), e -> ((PowerList) e).text(),
+        return new Category(list(relation("powers", "Powers", CatalogArea.POWER, e -> ((PowerList) e).powers()),
+                e -> ((PowerList) e).unlockingPerks(), e -> ((PowerList) e).text(),
                 e -> ((PowerList) e).notes(), e -> ((PowerList) e).disableIf()),
                 v -> new PowerList(v.id(), v.text(NAME), v.clearance(), set(v, PUBLICATIONS), set(v, COSMS),
-                        set(v, "unlockingPerks"), v.kept(PowerList.class, PowerList::powers, List.of()), v.text(TEXT),
+                        set(v, UNLOCKING_PERKS), v.kept(PowerList.class, PowerList::powers, List.of()), v.text(TEXT),
                         v.text("notes"), v.text("disableIf"), v.slugSeed()));
     }
 

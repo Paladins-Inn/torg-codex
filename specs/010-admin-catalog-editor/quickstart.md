@@ -28,19 +28,47 @@ creates a production table or assigns a role. Suites that create records through
 the editor (US2) run `editorial-created-cleanup.sql` first in the cleanup batch;
 it removes the suite's audited creations (editor subjects prefixed with the suite
 name), records named `<suite> …`, publications with Codex IDs `<suite>-…`, and all
-element-collection rows of them and of the fixture keys.
+element-collection rows of them and of the fixture keys. The US3 membership suite
+appends `editorial-collections-seed.sql` to its seed batch: extra A and B members
+named `collections …` (IDs `md5('editorial:<suite>:<key>')`, see
+`EditorialTestSupport#fixtureId(String, String)`), hidden B members after the A
+members of the base lists, a hidden B unlocking perk and a perk in a B group.
 
 After implementation, run the focused integration classes planned for this feature, then the whole reactor:
 
 ```sh
 ./mvnw -pl torg-codex -am \
-  -Dit.test='EditorialSecurityIT,EditorialCatalogIT,EditorialApiContractIT,EditorialEditorBrowserIT,EditorialIdentityLifecycleIT,EditorialLinkStabilityIT' \
+  -Dit.test='EditorialSecurityIT,EditorialCatalogIT,EditorialApiContractIT,EditorialEditorBrowserIT,EditorialIdentityLifecycleIT,EditorialLinkStabilityIT,EditorialCollectionIT' \
   -Dfailsafe.failIfNoSpecifiedTests=false verify
 
 ./mvnw clean verify
 ```
 
 Confirm the selectors actually executed, including Chromium and the browser OpenID callback path through the production security chain. Stub remote identity endpoints rather than replacing that chain with a permissive test configuration.
+
+### US3 membership checkpoint (T036, 2026-12-02)
+
+`EditorialCollectionIT` (6 tests) and the `EditorialApiContractIT` membership checks
+(13 tests, 3 of them for US3) passed against PostgreSQL in the combined acceptance run
+(540 tests, 0 failures, 0 Checkstyle violations). Each collection type was changed by
+an A-only editor through the browser, saved and reopened, with one member added and
+one removed:
+
+| Collection | Added / removed | Stored afterwards | Readers |
+|---|---|---|---|
+| Perk group (`collections-a-group`) | `Perk A2` / `Editorial perk` | `Perk A2` joined; `Editorial perk` left the group but kept its products; hidden B member unchanged | A owner sees only `Perk A2`; A+B owner also the hidden B perk |
+| Spell list (`Editorial spells`) | `Spell A2` / `Editorial spell 4` | `[Spell B, Spell A2]`: hidden member kept in place, addition appended | A owner sees only `Spell A2`; A+B owner sees `Spell B` before `Spell A2`; B owner sees no member of the A list |
+| Miracle list (`Editorial miracles`) | `Miracle A2` / `Editorial miracle` | `[Miracle B, Miracle A2]` | A owner sees only `Miracle A2` |
+| Power list (`Editorial powers`) | `Power A2` / `Editorial power` | `[Power B, Power A2]` | A owner sees only `Power A2` |
+
+Removed members still exist. Unlocking perks persist as canonical perk slugs next to a
+retained hidden one; a list emptied of its last member saves as empty. Moving a perk from
+a B group is denied to the A-only editor without any change and, for the A+B editor,
+advances the perk and both groups (audited `relate` for the perk and the previous group),
+so an older form of the previous group is stale. Duplicate, non-member, contradictory,
+missing, wrong-category and out-of-scope selections fail with safe, identical messages
+for the last three, without partial change; through the API the lookups offer only eligible
+typed targets, and a mixed or stale multi-record move advances no revision.
 
 ## End-to-end scenario
 

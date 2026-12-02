@@ -23,6 +23,7 @@ import org.springframework.web.util.UriUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -32,7 +33,9 @@ import java.util.regex.Pattern;
 /**
  * Admin browser surface of the editorial catalog (ADR-020, ADR-025, ADR-026) for all 17 categories: search,
  * creation and edit forms with typed fields and full source, explicit save and a CSRF-protected, server-rendered
- * "Simulated reader" preview. Every request goes through the shared {@link EditorialCatalog} rules; drafts are
+ * "Simulated reader" preview. Collection relationships show the current members the editor may change as
+ * read-only labels with explicit remove controls and the eligible records as explicit add controls; hidden member
+ * IDs are never serialized. Every request goes through the shared {@link EditorialCatalog} rules; drafts are
  * only echoed back while the editor is still authorized for the record, and a missing or out-of-scope record
  * shows no draft.
  */
@@ -230,7 +233,8 @@ public class EditorialCatalogController {
         Map<String, Object> values = record.values();
         return new EditorialViews.EditPage(chrome(record.summary().name(), request), area, label(area), record.summary().id(),
                 record.summary().name(), revision, EditorialForms.inputs(fields, values, draft,
-                assignable(area, fields, record.summary().id())), messages, saved, preview);
+                assignable(area, fields, record.summary().id()), relations(area, fields, record.summary().id())),
+                messages, saved, preview);
     }
 
     private EditorialViews.EditPage creationPage(String area, MultiValueMap<String, String> draft,
@@ -239,7 +243,8 @@ public class EditorialCatalogController {
         var fields = catalog.fields(area, null);
         String title = "New " + singular(area);
         return new EditorialViews.EditPage(chrome(title, request), area, label(area), null, title, null,
-                EditorialForms.inputs(fields, Map.of(), draft, assignable(area, fields, null)), messages, false, preview);
+                EditorialForms.inputs(fields, Map.of(), draft, assignable(area, fields, null), relations(area, fields, null)),
+                messages, false, preview);
     }
 
     /** Publications the editor may assign, offered only when the category has assignments. */
@@ -252,6 +257,21 @@ public class EditorialCatalogController {
                 null, 0, CHOICES)).items().stream()
                 .map(choice -> new EditorialViews.Option(choice.markupKey(), choice.name() + " (" + choice.markupKey() + ")",
                         false)).toList();
+    }
+
+    /** Eligible additions of every editable relationship field, already checked for the editor's scope. */
+    private Map<String, EditorialViews.Choices> relations(String area, List<EditorialCatalog.Field> fields, UUID record) {
+        Map<String, EditorialViews.Choices> relations = new LinkedHashMap<>();
+        for (var field : fields) {
+            if (field.relationship() && field.mutable()) {
+                var page = catalog.choices(area, new EditorialCatalog.ChoiceQuery(EditorialCatalog.Purpose.RELATIONSHIP,
+                        record, field.key(), null, 0, CHOICES));
+                relations.put(field.key(), new EditorialViews.Choices(page.items().stream().map(choice ->
+                        new EditorialViews.Option(choice.id().toString(), choice.name(), false)).toList(),
+                        page.nextOffset() != null));
+            }
+        }
+        return relations;
     }
 
     private String failure(EditorialCatalogException failure, Model model, HttpServletRequest request,

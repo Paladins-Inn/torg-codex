@@ -7,8 +7,8 @@ import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -17,7 +17,8 @@ import java.util.UUID;
 
 /**
  * Maps editorial use-case values to API representations and strictly parses request bodies: unknown
- * properties such as browser-only preview or ownership scenarios are rejected.
+ * properties such as browser-only preview or ownership scenarios are rejected, and relationship deltas must list
+ * each record UUID only once.
  */
 @Mapper(componentModel = "spring", uses = TorgMappingSupport.class)
 public interface EditorialApiMapper {
@@ -115,7 +116,7 @@ public interface EditorialApiMapper {
     }
 
     private static Set<UUID> ids(String field, Object values, List<EditorialCatalog.Issue> issues) {
-        Set<UUID> ids = new HashSet<>();
+        Set<UUID> ids = new LinkedHashSet<>();
         if (values == null) {
             return ids;
         }
@@ -125,7 +126,10 @@ public interface EditorialApiMapper {
         }
         for (Object value : list) {
             try {
-                ids.add(UUID.fromString(String.valueOf(value)));
+                if (!ids.add(UUID.fromString(String.valueOf(value)))) {
+                    issues.add(new EditorialCatalog.Issue(field, "duplicate", "List every record only once."));
+                    return ids;
+                }
             } catch (IllegalArgumentException invalid) {
                 issues.add(new EditorialCatalog.Issue(field, "type", "Expected a list of record UUIDs."));
                 return ids;

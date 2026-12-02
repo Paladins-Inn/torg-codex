@@ -88,6 +88,11 @@ public abstract class EditorialTestSupport {
         return md5Uuid("editorial:" + suite + ":" + slot);
     }
 
+    /** Fixture UUID of a named extra record, as computed by suite-specific seeds such as the collection seed. */
+    public static UUID fixtureId(String suite, String key) {
+        return md5Uuid("editorial:" + suite + ":" + key);
+    }
+
     /** Keycloak resource registered for a seeded publication by {@code editorial-resource-seed.sql}. */
     public static String resourceId(String suite, int slot) {
         return md5Uuid("uma:" + fixtureId(suite, slot)).toString();

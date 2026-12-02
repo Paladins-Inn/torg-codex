@@ -90,7 +90,7 @@ final class EditorialCodecs {
     }
 
     static Field leaf(String key, String label, Kind kind, boolean required) {
-        return new Field(key, label, kind, required, true, false, List.of(), List.of(), null);
+        return new Field(key, label, kind, required, true, false, List.of(), List.of(), null, false);
     }
 
     /** Single-line or Markdown text. */
@@ -571,7 +571,8 @@ final class EditorialCodecs {
 
     /** Weapons mounted on a vehicle, referencing items by UUID. */
     static Codec weapons() {
-        Field weapon = new Field("weapon", "Weapon", Kind.REFERENCE, true, true, false, List.of(), List.of(), "items");
+        Field weapon = new Field("weapon", "Weapon", Kind.REFERENCE, true, true, false, List.of(), List.of(), "items",
+                false);
         Field ammo = leaf("ammo", "Ammo", Kind.TEXT, false);
         Field amount = leaf("amount", "Amount", Kind.TEXT, false);
         return new Codec() {

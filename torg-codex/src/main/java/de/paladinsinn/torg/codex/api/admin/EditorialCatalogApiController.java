@@ -25,8 +25,11 @@ import java.util.regex.Pattern;
 
 /**
  * Editorial admin API (ADR-006, ADR-008, ADR-025) for search, field descriptors, choices, record source,
- * creation, revision-checked updates and non-rendering draft validation of all 17 categories. It shares all rules with the admin browser through
- * {@link EditorialCatalog}; it never renders drafts or accepts simulated reader ownership.
+ * creation, revision-checked updates and non-rendering draft validation of all 17 categories. Collection
+ * memberships are typed relationship fields: {@code /choices?purpose=relationship&field=…} lists the eligible
+ * targets and {@code relationships} in a change carries UUID add/remove deltas, checked with the same rules on
+ * every operation. It shares all rules with the admin browser through {@link EditorialCatalog}; it never renders
+ * drafts or accepts simulated reader ownership.
  */
 @RestController
 @RequestMapping(path = "/api/admin/catalog/{area}", produces = EditorialCatalogApiController.MEDIA_TYPE)

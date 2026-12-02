@@ -51,6 +51,8 @@ head = @`
                         </div>
                     @elseif("markdown".equals(input.kind()))
                         @template.admin.fragments.markdownEditor(input = input)
+                    @elseif("relationship".equals(input.kind()))
+                        @template.admin.fragments.editorialRelationships(input = input)
                     @elseif("enum".equals(input.kind()))
                         <div class="mb-3">
                             <label class="form-label" for="${input.id()}">${input.label()}</label>

@@ -695,6 +695,16 @@ class ChoiceQuery {
 }
 
 
+class Choices {
+	{field} -more : boolean
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +more () : boolean
+	{method} +options () : List
+	{method} +toString () : String
+}
+
+
 class Chrome {
 	{field} -title : String
 	{method} +csrf () : CsrfViewModel
@@ -1335,8 +1345,9 @@ class EditorialCatalogApiController {
 
 
 class EditorialCatalogConfiguration {
-	{method} ~editorialCatalog ( sources : EditorialSources , permissions : ObjectProvider , actors : ObjectProvider , writer : EditorialCatalogWritePort , references : EditorialReferenceLookup , registry : ObjectProvider ) : EditorialCatalogService
+	{method} ~editorialCatalog ( sources : EditorialSources , permissions : ObjectProvider , actors : ObjectProvider , writer : EditorialCatalogWritePort , references : EditorialReferenceLookup , registry : ObjectProvider , relationships : EditorialRelationships ) : EditorialCatalogService
 	{method} ~editorialPreview ( editorialCatalog : EditorialCatalogService , markupService : TorgMarkupService ) : EditorialDraftPreview
+	{method} ~editorialRelationships ( sources : EditorialSources , lookup : EditorialRelationshipLookup , writer : EditorialCatalogWritePort ) : EditorialRelationships
 	{method} ~editorialSources ( beans : ListableBeanFactory , publicationCatalogQuery : CatalogQuery , articleCatalogQuery : CatalogQuery , tagCatalogQuery : CatalogQuery , permissions : ObjectProvider ) : EditorialSources
 	{method}  {static} -grants ( permissions : ObjectProvider ) : EditorialPermissionsPort
 	{method}  {static} -restricted () : Map
@@ -1367,6 +1378,7 @@ class EditorialCatalogController {
 	{method} +preview ( area : String , id : UUID , form : MultiValueMap , htmx : String , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
 	{method} +previewCreation ( area : String , form : MultiValueMap , htmx : String , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
 	{method}  {static} -problems ( failure : EditorialCatalogException ) : List
+	{method} -relations ( area : String , fields : List , record : UUID ) : Map
 	{method} -retry ( area : String , id : UUID , form : MultiValueMap , failure : EditorialCatalogException , exchange : Exchange ) : String
 	{method} +save ( area : String , id : UUID , form : MultiValueMap , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
 	{method}  {static} -singular ( area : String ) : String
@@ -1397,25 +1409,27 @@ class EditorialCatalogService {
 	{method} ~prepare ( area : String , id : UUID , change : Change ) : Draft
 	{method} -publications ( query : ChoiceQuery ) : Page
 	{method} +read ( area : String , id : UUID ) : Record
-	{method}  {static} -record ( entry : CatalogEntry , revision : long ) : Record
+	{method} -record ( entry : CatalogEntry , members : CatalogEntry , revision : long ) : Record
 	{method} -references ( area : CatalogArea , added : Map , issues : List ) : void
 	{method} -register ( entry : CatalogEntry ) : void
 	{method}  {static} -rejected () : EditorialCatalogException
+	{method}  {static} -relatedConflict () : EditorialCatalogException
 	{method} -relationship ( area : CatalogArea , query : ChoiceQuery ) : Page
 	{method} -requireCreation ( area : CatalogArea , grants : Grants ) : void
 	{method} +search ( area : String , query : String , offset : int , limit : int ) : Page
 	{method}  {static} -slice ( sorted : List , query : ChoiceQuery , summary : Function ) : Page
 	{method} -source ( area : CatalogArea ) : Source
 	{method} -source ( area : CatalogArea , id : UUID ) : CatalogEntry
+	{method} -stored ( area : CatalogArea , saved : CatalogEntry ) : CatalogEntry
 	{method} +update ( area : String , id : UUID , expectedRevision : long , change : Change ) : Record
 	{method} +validate ( area : String , record : UUID , change : Change ) : void
 }
 
 
 interface EditorialCatalogWritePort {
-	{method}  {abstract} +create ( area : CatalogArea , proposed : CatalogEntry , actor : UUID ) : UUID
+	{method}  {abstract} +create ( area : CatalogArea , proposed : CatalogEntry , relations : Relations , actor : UUID ) : UUID
 	{method}  {abstract} +revision ( area : CatalogArea , id : UUID ) : OptionalLong
-	{method}  {abstract} +update ( area : CatalogArea , proposed : CatalogEntry , expectedRevision : long , actor : UUID ) : long
+	{method}  {abstract} +update ( area : CatalogArea , proposed : CatalogEntry , expectedRevision : long , relations : Relations , actor : UUID ) : long
 }
 
 
@@ -1485,9 +1499,11 @@ class EditorialFields {
 	{field} {static} -MAX_IDENTIFIER_LENGTH : int
 	{field} {static} ~NAME : String
 	{field} {static} -NEW_RECORD : UUID
+	{field} {static} ~PERKS : String
 	{field} {static} ~PUBLICATIONS : String
 	{field} {static} ~SLUG : String
 	{field} {static} ~TEXT : String
+	{field} {static} ~UNLOCKING_PERKS : String
 	{method}  {static} -additions ( prop : Prop , parsed : Object , current : Object ) : Set
 	{method}  {static} -article () : Category
 	{method}  {static} -buildThreat ( v : Values ) : Threat
@@ -1501,7 +1517,7 @@ class EditorialFields {
 	{method}  {static} ~fields ( area : CatalogArea , create : boolean , chief : boolean ) : List
 	{method}  {static} -identifiers ( values : Map , issues : List ) : void
 	{method}  {static} -item () : Category
-	{method}  {static} -list ( unlocking : Function , text : Function , notes : Function , disableIf : Function ) : List
+	{method}  {static} -list ( members : Prop , unlocking : Function , text : Function , notes : Function , disableIf : Function ) : List
 	{method}  {static} -markdown ( key : String , label : String , getter : Function ) : Prop
 	{method}  {static} ~merge ( area : CatalogArea , saved : CatalogEntry , change : Change , chief : boolean , issues : List ) : Merge
 	{method}  {static} -miracle () : Category
@@ -1517,6 +1533,9 @@ class EditorialFields {
 	{method}  {static} -race () : Category
 	{method}  {static} ~reference ( area : CatalogArea , key : String ) : Optional
 	{method}  {static} -references ( value : Object ) : Set
+	{method}  {static} -relation ( key : String , label : String , target : CatalogArea , getter : Function ) : Prop
+	{method}  {static} ~relationship ( area : CatalogArea , key : String ) : Optional
+	{method}  {static} ~relationships ( area : CatalogArea ) : List
 	{method}  {static} -required ( category : Category , values : Map , issues : List ) : void
 	{method}  {static} -set ( v : Values , key : String ) : Set
 	{method}  {static} -shard () : Category
@@ -1627,6 +1646,32 @@ interface EditorialReferenceLookup {
 	{method}  {abstract} +existing ( area : CatalogArea , ids : Set ) : Set
 	{method}  {abstract} +knownPublications ( codexIds : Set ) : Set
 	{method}  {abstract} +resolvableReferences ( type : EntityType , identifiers : Set ) : Set
+}
+
+
+interface EditorialRelationshipLookup {
+	{method}  {abstract} +groupMembers ( groupSlug : String ) : Set
+	{method}  {abstract} +groups ( groupValue : String ) : Set
+	{method}  {abstract} +perkGroups ( perks : Set ) : Map
+	{method}  {abstract} +unlockingPerks ( values : Set ) : Map
+}
+
+
+class EditorialRelationships {
+	{field} {static} -BY_NAME : Comparator
+	{field} {static} -ID : String
+	{field} {static} -NAME : String
+	{method} -check ( prop : Prop , id : UUID , grants : Grants , problems : Set , guards : Map ) : Optional
+	{method} ~choices ( prop : Prop , saved : CatalogEntry , query : ChoiceQuery , write : Grants , read : Grants ) : Page
+	{method}  {static} -ordered ( prop : Prop ) : boolean
+	{method} ~prepare ( area : CatalogArea , saved : CatalogEntry , deltas : Map , grants : Grants , issues : List ) : Relations
+	{method} -previous ( prop : Prop , perk : Perk , grants : Grants , problems : Set , guards : Map ) : void
+	{method} -source ( area : CatalogArea ) : Source
+	{method} -stored ( prop : Prop , entry : CatalogEntry ) : List
+	{method}  {static} -target ( prop : Prop ) : CatalogArea
+	{method}  {static} -unavailable ( prop : Prop ) : Issue
+	{method}  {static} -value ( member : CatalogEntry ) : Map
+	{method} ~values ( entry : CatalogEntry ) : Map
 }
 
 
@@ -1782,6 +1827,7 @@ class Field {
 	{field} -key : String
 	{field} -label : String
 	{field} -mutable : boolean
+	{field} -relationship : boolean
 	{field} -repeated : boolean
 	{field} -required : boolean
 	{field} -targetArea : String
@@ -1793,6 +1839,7 @@ class Field {
 	{method} +kind () : Kind
 	{method} +label () : String
 	{method} +mutable () : boolean
+	{method} +relationship () : boolean
 	{method} +repeated () : boolean
 	{method} +required () : boolean
 	{method} +targetArea () : String
@@ -1926,6 +1973,18 @@ class GroupingFacetGroup {
 }
 
 
+class Guard {
+	{field} -expectedRevision : long
+	{field} -id : UUID
+	{method} +area () : CatalogArea
+	{method} +equals ( o : Object ) : boolean
+	{method} +expectedRevision () : long
+	{method} +hashCode () : int
+	{method} +id () : UUID
+	{method} +toString () : String
+}
+
+
 class Hit {
 	{field} -id : UUID
 	{field} -name : String
@@ -1983,6 +2042,7 @@ class Input {
 	{method} +id () : String
 	{method} +kind () : String
 	{method} +label () : String
+	{method} +members () : List
 	{method} +name () : String
 	{method} +options () : List
 	{method} +rows () : List
@@ -2006,6 +2066,7 @@ class InputBuilder {
 	{method} +id ( id : String ) : InputBuilder
 	{method} +kind ( kind : String ) : InputBuilder
 	{method} +label ( label : String ) : InputBuilder
+	{method} +members ( members : List ) : InputBuilder
 	{method} +name ( name : String ) : InputBuilder
 	{method} +options ( options : List ) : InputBuilder
 	{method} +rows ( rows : List ) : InputBuilder
@@ -2229,15 +2290,16 @@ class JpaEditorialCatalogWriter {
 	{method} -apply ( proposed : CatalogEntry , entity : Object ) : void
 	{method} -claimed ( area : CatalogArea , created : UUID ) : Set
 	{method} -commit ( step : Runnable ) : void
-	{method} +create ( area : CatalogArea , proposed : CatalogEntry , actor : UUID ) : UUID
+	{method} +create ( area : CatalogArea , proposed : CatalogEntry , relations : Relations , actor : UUID ) : UUID
 	{method}  {static} -entities () : Map
-	{method}  {static} -entity ( area : CatalogArea ) : String
+	{method}  {static} ~entity ( area : CatalogArea ) : String
 	{method} -exists ( query : String , key : String ) : boolean
 	{method}  {static} -instantiate ( area : CatalogArea ) : Object
 	{method} -lock ( area : CatalogArea ) : void
+	{method} -relate ( entity : Object , relations : Relations , actor : UUID ) : void
 	{method} +revision ( area : CatalogArea , id : UUID ) : OptionalLong
 	{method}  {static} -type ( area : CatalogArea ) : Class
-	{method} +update ( area : CatalogArea , proposed : CatalogEntry , expectedRevision : long , actor : UUID ) : long
+	{method} +update ( area : CatalogArea , proposed : CatalogEntry , expectedRevision : long , relations : Relations , actor : UUID ) : long
 }
 
 
@@ -2264,6 +2326,30 @@ class JpaEditorialReferenceAdapter {
 	{method} +existing ( area : CatalogArea , ids : Set ) : Set
 	{method} +knownPublications ( codexIds : Set ) : Set
 	{method} +resolvableReferences ( type : EntityType , identifiers : Set ) : Set
+}
+
+
+class JpaEditorialRelationships {
+	{field} {static} -GROUP : String
+	{field} {static} -PERKS : String
+	{field} {static} -RELATE_ACTION : String
+	{field} {static} -UNLOCKING_PERKS : String
+	{field} -entities : EntityManager
+	{method} +apply ( collection : Object , relations : Relations ) : void
+	{method} +groupMembers ( groupSlug : String ) : Set
+	{method} +groups ( groupValue : String ) : Set
+	{method} +guard ( guards : List , actor : UUID ) : void
+	{method}  {static} -members ( members : List , membership : Membership ) : void
+	{method}  {static} -membersOf ( collection : Object ) : List
+	{method} -perk ( id : UUID ) : Perk
+	{method} -perkGroupRows ( perks : Set ) : Map
+	{method} +perkGroups ( perks : Set ) : Map
+	{method} -perkSlugs () : Map
+	{method} -perks ( group : PerkGroup , membership : Membership ) : void
+	{method} -unlocking ( stored : Set , membership : Membership ) : void
+	{method}  {static} -unlockingOf ( collection : Object ) : Set
+	{method} +unlockingPerks ( values : Set ) : Map
+	{method}  {static} -unsupported ( collection : Object ) : UnsupportedOperationException
 }
 
 
@@ -2462,6 +2548,17 @@ class MarkupConfiguration {
 	{method} +markdownProcessor () : MarkdownProcessor
 	{method} +rawHtmlProcessor () : RawHtmlProcessor
 	{method} +torgMarkupService ( conditionalBlockProcessor : ConditionalBlockProcessor , entityReferenceProcessor : EntityReferenceProcessor , rawHtmlProcessor : RawHtmlProcessor , gameTokenProcessor : GameTokenProcessor , markdownProcessor : MarkdownProcessor ) : TorgMarkupService
+}
+
+
+class Membership {
+	{field} -add : List
+	{field} -remove : Set
+	{method} +add () : List
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +remove () : Set
+	{method} +toString () : String
 }
 
 
@@ -3888,6 +3985,10 @@ class RejectedWriteException {
 }
 
 
+class RelatedConflictException {
+}
+
+
 class RelationDelta {
 	{field} -add : Set
 	{field} -remove : Set
@@ -3895,6 +3996,15 @@ class RelationDelta {
 	{method} +equals ( o : Object ) : boolean
 	{method} +hashCode () : int
 	{method} +remove () : Set
+	{method} +toString () : String
+}
+
+
+class Relations {
+	{method} +equals ( o : Object ) : boolean
+	{method} +guards () : List
+	{method} +hashCode () : int
+	{method} +memberships () : Map
 	{method} +toString () : String
 }
 
@@ -5461,6 +5571,7 @@ CategorySummary *--  CatalogArea : area
 Censor *--  TorgMarkupService : markupService
 Change "1" o-- "0..*"  RelationDelta : relationships
 ChoiceQuery *--  Purpose : purpose
+Choices "1" o-- "0..*"  Option : options
 Chrome *--  CsrfViewModel : csrf
 Chrome *--  ToastRegionViewModel : toasts
 Classification *--  RequestTier : tier
@@ -5532,6 +5643,7 @@ EditorialCatalogService *--  EditorialCatalogWritePort : writer
 EditorialCatalogService *--  EditorialPermissionsPort : permissions
 EditorialCatalogService *--  EditorialPublicationRegistry : registry
 EditorialCatalogService *--  EditorialReferenceLookup : references
+EditorialCatalogService *--  EditorialRelationships : relationships
 EditorialCatalogService *--  EditorialSources : sources
 EditorialCatalogService ..|>  EditorialCatalog
 EditorialDetail *--  ProductBoundEntry : source
@@ -5547,6 +5659,9 @@ EditorialMarkupValidator *--  EditorialReferenceLookup : lookup
 EditorialPage "1" o-- "0..*"  EditorialSummary : items
 EditorialPublicationRegistry *--  EditorialPublicationRegistry : NONE
 EditorialPublicationResource -->  Publication :  @OneToOne\npublication
+EditorialRelationships *--  EditorialCatalogWritePort : revisions
+EditorialRelationships *--  EditorialRelationshipLookup : lookup
+EditorialRelationships *--  EditorialSources : sources
 EditorialSources "1" o-- "0..*"  CatalogArea : sources
 EmbeddedReferences *--  CatalogArea : targetArea
 EmbeddedReferences ..|>  DetailSectionDescriptor
@@ -5576,15 +5691,18 @@ GrantedProductEntry ..|>  CatalogDetailResult
 Grants *--  Grants : NONE
 GroupingFacetGroup "1" o-- "0..*"  FacetOption : options
 GroupingFacetGroup *--  GroupingDimension : dimension
+Guard *--  CatalogArea : area
 HomeViewModel "1" o-- "0..*"  CategoryCard : categories
 HomeViewModel "1" o-- "0..*"  PublicationCard : missingPublications
 HomeViewModel "1" o-- "0..*"  PublicationCard : ownedPublications
 HomeViewModel *--  NavContextViewModel : nav
 InMemoryUserNotificationStoreAdapter ..|>  UserNotificationStorePort
 Input "1" o-- "0..*"  Column : columns
+Input "1" o-- "0..*"  Option : members
 Input "1" o-- "0..*"  Option : options
 Input "1" o-- "0..*"  Row : rows
 InputBuilder "1" o-- "0..*"  Column : columns
+InputBuilder "1" o-- "0..*"  Option : members
 InputBuilder "1" o-- "0..*"  Option : options
 InputBuilder "1" o-- "0..*"  Row : rows
 Invalid ..|>  PublicationFilter
@@ -5619,6 +5737,7 @@ JpaEditorialAuditAdapter *--  EditorialAuditRepository : audits
 JpaEditorialCatalogWriter "1" o-- "0..*"  CatalogArea : ENTITIES
 JpaEditorialCatalogWriter *--  EditorialEntityMapper : mapper
 JpaEditorialCatalogWriter *--  JpaEditorialAuditAdapter : audit
+JpaEditorialCatalogWriter *--  JpaEditorialRelationships : relationships
 JpaEditorialCatalogWriter ..|>  EditorialCatalogWritePort
 JpaEditorialIdentityAdapter *--  EditorialIdentityRepository : identities
 JpaEditorialIdentityAdapter ..|>  EditorialIdentityPort
@@ -5626,6 +5745,8 @@ JpaEditorialPublicationResourceAdapter *--  EditorialPublicationResourceReposito
 JpaEditorialPublicationResourceAdapter *--  PublicationRepository : publications
 JpaEditorialPublicationResourceAdapter ..|>  EditorialPublicationResources
 JpaEditorialReferenceAdapter ..|>  EditorialReferenceLookup
+JpaEditorialRelationships *--  JpaEditorialAuditAdapter : audit
+JpaEditorialRelationships ..|>  EditorialRelationshipLookup
 JpaItemPersistenceAdapter *--  ItemEntityMapper : mapper
 JpaItemPersistenceAdapter *--  ItemRepository : repository
 JpaItemPersistenceAdapter ..|>  CatalogPersistencePort
@@ -5837,6 +5958,9 @@ Reference *--  EntityType : type
 ReferencedEntryResolver *--  CatalogAccessObserver : observer
 ReferencedEntryResolver *--  CatalogAccessPolicy : policy
 ReferencedEntryResolver *--  CatalogPersistencePort : referenced
+Relations "1" o-- "0..*"  Guard : guards
+Relations "1" o-- "0..*"  Membership : memberships
+Relations *--  Relations : NONE
 RenderedProseSection *--  SanitizedHtml : content
 Rendering "1" o-- "0..*"  Section : sections
 Rendering *--  Visibility : visibility

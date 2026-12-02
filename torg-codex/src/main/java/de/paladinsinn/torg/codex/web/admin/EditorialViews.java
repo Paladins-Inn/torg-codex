@@ -83,20 +83,22 @@ public final class EditorialViews {
     /**
      * One form control.
      * @param kind {@code readonly}, {@code text}, {@code integer}, {@code boolean}, {@code enum}, {@code markdown},
-     *             {@code list}, {@code options} or {@code rows}
-     * @param name form parameter name
+     *             {@code list}, {@code options}, {@code rows} or {@code relationship}
+     * @param name form parameter name; relationship deltas use {@code <name>.add} and {@code <name>.remove}
      * @param id element id
      * @param label label
-     * @param value current or retained value
+     * @param value current or retained value; a help note for relationships
      * @param choices enum choices
      * @param rows repeated rows
      * @param columns columns of repeated rows
      * @param values repeated values of a list
-     * @param options selectable options
+     * @param options selectable options; the eligible additions of a relationship
+     * @param members current relationship members the editor may change, checked when marked for removal
      */
     @lombok.Builder
     public record Input(String kind, String name, String id, String label, String value, List<String> choices,
-                        List<Row> rows, List<Column> columns, List<String> values, List<Option> options) {
+                        List<Row> rows, List<Column> columns, List<String> values, List<Option> options,
+                        List<Option> members) {
         public Input {
             value = value == null ? "" : value;
             choices = choices == null ? List.of() : List.copyOf(choices);
@@ -104,6 +106,18 @@ public final class EditorialViews {
             columns = columns == null ? List.of() : List.copyOf(columns);
             values = values == null ? List.of() : List.copyOf(values);
             options = options == null ? List.of() : List.copyOf(options);
+            members = members == null ? List.of() : List.copyOf(members);
+        }
+    }
+
+    /**
+     * Eligible additions of a relationship field.
+     * @param options the first page of eligible records
+     * @param more whether further eligible records exist
+     */
+    public record Choices(List<Option> options, boolean more) {
+        public Choices {
+            options = List.copyOf(options);
         }
     }
 

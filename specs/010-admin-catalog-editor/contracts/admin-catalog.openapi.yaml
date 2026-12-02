@@ -113,7 +113,9 @@ paths:
           schema: { type: string, format: uuid }
         - in: query
           name: field
-          description: Field identifier, required for relationship lookups.
+          description: |
+            Field identifier, required for relationship lookups. For relationship fields the results are the
+            eligible typed targets not yet related to the record, checked for the caller's scope before paging.
           schema: { type: string }
         - $ref: '#/components/parameters/Search'
         - $ref: '#/components/parameters/Offset'
@@ -123,6 +125,7 @@ paths:
         '401': { $ref: '#/components/responses/Authentication' }
         '403': { $ref: '#/components/responses/Denied' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Problem' }
         default: { $ref: '#/components/responses/Problem' }
   /api/admin/catalog/{area}/drafts:
     parameters:
@@ -275,7 +278,10 @@ components:
         record: { $ref: '#/components/schemas/Result' }
         values:
           type: object
-          description: Current typed values, including complete Markdown strings; see fields descriptors.
+          description: |
+            Current typed values, including complete Markdown strings; see fields descriptors.
+            Relationship fields list only the current members the caller may edit, as RelationMember objects
+            (list members in their stored order, perks by name); hidden members are omitted, never removed.
           additionalProperties: true
     Field:
       type: object
@@ -294,6 +300,16 @@ components:
           type: array
           items: { $ref: '#/components/schemas/Field' }
         targetArea: { $ref: '#/components/schemas/Area' }
+        relationship:
+          type: boolean
+          default: false
+          description: Collection relationship changed only through a RelationDelta under Change.relationships.
+    RelationMember:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
     Change:
       type: object
       additionalProperties: false
@@ -309,6 +325,10 @@ components:
     RelationDelta:
       type: object
       additionalProperties: false
+      description: |
+        Members to add and remove by UUID; unnamed members, including hidden ones, stay unchanged.
+        Every named record must exist in the field's target area and be editable by the caller;
+        moving a perk into a group also requires its previous group. Added list members are appended.
       properties:
         add:
           type: array

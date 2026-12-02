@@ -25,8 +25,9 @@ import org.mapstruct.MappingTarget;
 /**
  * Applies an authorized editorial state to a managed or new JPA entity (ADR-014). Identity, the editorial
  * revision and the stable slug seed are never taken from the proposal; the writer maintains them. Collection
- * memberships (list members, perk groups and unlocking perks) stay untouched until the collection operations of
- * US3. Element collections are updated in place so Hibernate keeps tracking them.
+ * memberships (list members, perk groups and unlocking perks) are never copied from the proposal; only the
+ * relationship deltas applied by {@code JpaEditorialRelationships} change them. Element collections are updated in
+ * place so Hibernate keeps tracking them.
  */
 @Mapper(componentModel = "spring", uses = ValueObjectMapper.class)
 public interface EditorialEntityMapper {

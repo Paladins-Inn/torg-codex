@@ -324,15 +324,16 @@ class JpaEditorialCatalogWriter {
 	{method} -apply ( proposed : CatalogEntry , entity : Object ) : void
 	{method} -claimed ( area : CatalogArea , created : UUID ) : Set
 	{method} -commit ( step : Runnable ) : void
-	{method} +create ( area : CatalogArea , proposed : CatalogEntry , actor : UUID ) : UUID
+	{method} +create ( area : CatalogArea , proposed : CatalogEntry , relations : Relations , actor : UUID ) : UUID
 	{method}  {static} -entities () : Map
-	{method}  {static} -entity ( area : CatalogArea ) : String
+	{method}  {static} ~entity ( area : CatalogArea ) : String
 	{method} -exists ( query : String , key : String ) : boolean
 	{method}  {static} -instantiate ( area : CatalogArea ) : Object
 	{method} -lock ( area : CatalogArea ) : void
+	{method} -relate ( entity : Object , relations : Relations , actor : UUID ) : void
 	{method} +revision ( area : CatalogArea , id : UUID ) : OptionalLong
 	{method}  {static} -type ( area : CatalogArea ) : Class
-	{method} +update ( area : CatalogArea , proposed : CatalogEntry , expectedRevision : long , actor : UUID ) : long
+	{method} +update ( area : CatalogArea , proposed : CatalogEntry , expectedRevision : long , relations : Relations , actor : UUID ) : long
 }
 
 
@@ -359,6 +360,30 @@ class JpaEditorialReferenceAdapter {
 	{method} +existing ( area : CatalogArea , ids : Set ) : Set
 	{method} +knownPublications ( codexIds : Set ) : Set
 	{method} +resolvableReferences ( type : EntityType , identifiers : Set ) : Set
+}
+
+
+class JpaEditorialRelationships {
+	{field} {static} -GROUP : String
+	{field} {static} -PERKS : String
+	{field} {static} -RELATE_ACTION : String
+	{field} {static} -UNLOCKING_PERKS : String
+	{field} -entities : EntityManager
+	{method} +apply ( collection : Object , relations : Relations ) : void
+	{method} +groupMembers ( groupSlug : String ) : Set
+	{method} +groups ( groupValue : String ) : Set
+	{method} +guard ( guards : List , actor : UUID ) : void
+	{method}  {static} -members ( members : List , membership : Membership ) : void
+	{method}  {static} -membersOf ( collection : Object ) : List
+	{method} -perk ( id : UUID ) : Perk
+	{method} -perkGroupRows ( perks : Set ) : Map
+	{method} +perkGroups ( perks : Set ) : Map
+	{method} -perkSlugs () : Map
+	{method} -perks ( group : PerkGroup , membership : Membership ) : void
+	{method} -unlocking ( stored : Set , membership : Membership ) : void
+	{method}  {static} -unlockingOf ( collection : Object ) : Set
+	{method} +unlockingPerks ( values : Set ) : Map
+	{method}  {static} -unsupported ( collection : Object ) : UnsupportedOperationException
 }
 
 
@@ -1058,9 +1083,11 @@ JpaCosmPersistenceAdapter *--  CosmRepository : repository
 JpaEditorialAuditAdapter *--  EditorialAuditRepository : audits
 JpaEditorialCatalogWriter *--  EditorialEntityMapper : mapper
 JpaEditorialCatalogWriter *--  JpaEditorialAuditAdapter : audit
+JpaEditorialCatalogWriter *--  JpaEditorialRelationships : relationships
 JpaEditorialIdentityAdapter *--  EditorialIdentityRepository : identities
 JpaEditorialPublicationResourceAdapter *--  EditorialPublicationResourceRepository : resources
 JpaEditorialPublicationResourceAdapter *--  PublicationRepository : publications
+JpaEditorialRelationships *--  JpaEditorialAuditAdapter : audit
 JpaItemPersistenceAdapter *--  ItemEntityMapper : mapper
 JpaItemPersistenceAdapter *--  ItemRepository : repository
 JpaMiracleListPersistenceAdapter *--  MiracleListEntityMapper : mapper

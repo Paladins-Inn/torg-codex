@@ -101,7 +101,7 @@ class EditorialLinkStabilityIT extends EditorialTestSupport {
         assertThat(perk.getContentAsString()).contains("links Renamed perk");
         assertThat(reader("/spell-lists/editorial-spells", A_OWNER).getContentAsString()).contains("Editorial Perk");
         assertThat(values(read("spell-lists", fixtureId(SUITE, 11)))).containsEntry("unlockingPerks",
-                List.of("editorial-perk"));
+                List.of(Map.of("id", fixtureId(SUITE, 10).toString(), "name", "links Renamed perk")));
         var group = reader("/groups/" + A + "-group", A_OWNER);
         assertThat(group.getStatus()).isEqualTo(200);
         assertThat(group.getContentAsString()).contains("links Renamed group").contains("links Renamed perk");

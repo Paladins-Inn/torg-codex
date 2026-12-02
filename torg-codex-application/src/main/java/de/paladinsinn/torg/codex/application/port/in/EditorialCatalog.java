@@ -1,5 +1,7 @@
 package de.paladinsinn.torg.codex.application.port.in;
 
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -79,9 +81,12 @@ public interface EditorialCatalog {
      * @param choices allowed values of an enum field, otherwise empty
      * @param children nested fields of a record field, otherwise empty
      * @param targetArea area of referenced records, or {@code null}
+     * @param relationship whether the field is a collection relationship: it is changed only through a
+     *                     {@link RelationDelta} in {@link Change#relationships()}, and its value lists the current
+     *                     members the caller may edit as {@code {id, name}} objects; hidden members are omitted
      */
     record Field(String key, String label, Kind kind, boolean required, boolean mutable, boolean repeated,
-                 List<String> choices, List<Field> children, String targetArea) {
+                 List<String> choices, List<Field> children, String targetArea, boolean relationship) {
         public Field {
             choices = List.copyOf(choices);
             children = List.copyOf(children);
@@ -97,14 +102,14 @@ public interface EditorialCatalog {
     record Record(Summary summary, long revision, Map<String, Object> values) { }
 
     /**
-     * Membership delta of a collection relationship.
-     * @param add member identities to add
+     * Membership delta of a collection relationship; members that are not named stay untouched.
+     * @param add member identities to add, in submission order
      * @param remove member identities to remove
      */
     record RelationDelta(Set<UUID> add, Set<UUID> remove) {
         public RelationDelta {
-            add = add == null ? Set.of() : Set.copyOf(add);
-            remove = remove == null ? Set.of() : Set.copyOf(remove);
+            add = add == null ? Set.of() : Collections.unmodifiableSet(new LinkedHashSet<>(add));
+            remove = remove == null ? Set.of() : Collections.unmodifiableSet(new LinkedHashSet<>(remove));
         }
     }
 

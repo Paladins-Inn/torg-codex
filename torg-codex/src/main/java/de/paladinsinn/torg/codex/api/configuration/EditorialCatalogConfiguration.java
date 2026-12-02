@@ -7,8 +7,10 @@ import de.paladinsinn.torg.codex.application.port.out.EditorialCatalogWritePort;
 import de.paladinsinn.torg.codex.application.port.out.EditorialPermissionsPort;
 import de.paladinsinn.torg.codex.application.port.out.EditorialPublicationRegistry;
 import de.paladinsinn.torg.codex.application.port.out.EditorialReferenceLookup;
+import de.paladinsinn.torg.codex.application.port.out.EditorialRelationshipLookup;
 import de.paladinsinn.torg.codex.application.service.EditorialCatalogService;
 import de.paladinsinn.torg.codex.application.service.EditorialDraftPreview;
+import de.paladinsinn.torg.codex.application.service.EditorialRelationships;
 import de.paladinsinn.torg.codex.application.service.EditorialSources;
 import de.paladinsinn.torg.codex.domain.access.EditorialScope;
 import de.paladinsinn.torg.codex.domain.catalog.CatalogArea;
@@ -43,7 +45,7 @@ import java.util.Optional;
 /**
  * Composition root of the editorial use cases shared by the admin browser and API. It binds the restricted
  * queries of the 14 product-bound areas, the public reference queries, the effective editorial permissions, the
- * transactional write port and the publication registry through interface types only. Without editorial
+ * transactional write port, the relationship lookup and the publication registry through interface types only. Without editorial
  * credentials (non-web contexts) every operation fails closed and nothing is registered.
  */
 @Configuration
@@ -81,12 +83,19 @@ public class EditorialCatalogConfiguration {
     }
 
     @Bean
+    EditorialRelationships editorialRelationships(EditorialSources sources, EditorialRelationshipLookup lookup,
+                                                  EditorialCatalogWritePort writer) {
+        return new EditorialRelationships(sources, lookup, writer);
+    }
+
+    @Bean
     EditorialCatalogService editorialCatalog(EditorialSources sources, ObjectProvider<EditorialPermissionsPort> permissions,
                                              ObjectProvider<EditorialActorPort> actors, EditorialCatalogWritePort writer,
                                              EditorialReferenceLookup references,
-                                             ObjectProvider<EditorialPublicationRegistry> registry) {
+                                             ObjectProvider<EditorialPublicationRegistry> registry,
+                                             EditorialRelationships relationships) {
         return new EditorialCatalogService(sources, grants(permissions), actors.getIfAvailable(() -> Optional::empty),
-                writer, references, registry.getIfAvailable(() -> EditorialPublicationRegistry.NONE));
+                writer, references, registry.getIfAvailable(() -> EditorialPublicationRegistry.NONE), relationships);
     }
 
     @Bean

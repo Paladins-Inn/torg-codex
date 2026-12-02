@@ -42,3 +42,7 @@ body.codex-admin-theme {
 .editorial-preview-prose {
     overflow-wrap: anywhere;
 }
+.editorial-relationship-choices {
+    max-height: 14rem;
+    overflow-y: auto;
+}

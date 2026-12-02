@@ -39,11 +39,13 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Transactional editorial writer of all 17 categories (T020, T027, T029). An update atomically compares and
- * advances the record's editorial revision, pins the legacy slug seed on the first rename, applies the proposed
- * fields to the managed entity (keeping UUID and collection memberships) and appends the metadata-only audit
- * entry. A creation serializes per area, checks unique identifiers, inserts the record with a generated UUID,
- * reserves a collision-free slug seed and appends the audit entry. Any failure rolls back everything.
+ * Transactional editorial writer of all 17 categories (T020, T027, T029, T034). An update atomically compares
+ * and advances the record's editorial revision, pins the legacy slug seed on the first rename, applies the proposed
+ * fields to the managed entity (keeping UUID and unnamed collection members), compares and advances the related
+ * records of relationship deltas, applies the deltas through {@link JpaEditorialRelationships} and appends the
+ * metadata-only audit entries. A creation serializes per area, checks unique identifiers, inserts the record with
+ * a generated UUID, reserves a collision-free slug seed, applies the relationship additions and appends the audit
+ * entries. Any failure rolls back everything.
  */
 @Repository
 @RequiredArgsConstructor
@@ -57,6 +59,7 @@ public class JpaEditorialCatalogWriter implements EditorialCatalogWritePort {
     private final EntityManager entities;
     private final EditorialEntityMapper mapper;
     private final JpaEditorialAuditAdapter audit;
+    private final JpaEditorialRelationships relationships;
 
     private static Map<CatalogArea, Class<?>> entities() {
         Map<CatalogArea, Class<?>> types = new EnumMap<>(CatalogArea.class);
@@ -90,7 +93,7 @@ public class JpaEditorialCatalogWriter implements EditorialCatalogWritePort {
 
     @Override
     @Transactional
-    public long update(CatalogArea area, CatalogEntry proposed, long expectedRevision, UUID actor) {
+    public long update(CatalogArea area, CatalogEntry proposed, long expectedRevision, Relations relations, UUID actor) {
         int advanced = entities.createQuery("UPDATE " + entity(area) + " e SET e.editorialRevision = "
                         + "e.editorialRevision + 1 WHERE e.id = :id AND e.editorialRevision = :expected")
                 .setParameter("id", proposed.id()).setParameter("expected", expectedRevision).executeUpdate();
@@ -107,6 +110,7 @@ public class JpaEditorialCatalogWriter implements EditorialCatalogWritePort {
             torg.setSlugSeed(CatalogSlugs.normalize(torg.getName()));
         }
         apply(proposed, entity);
+        relate(entity, relations, actor);
         long revision = expectedRevision + 1;
         commit(() -> audit.append(actor, area.singularTag(), proposed.id(), UPDATE_ACTION, revision));
         return revision;
@@ -114,7 +118,7 @@ public class JpaEditorialCatalogWriter implements EditorialCatalogWritePort {
 
     @Override
     @Transactional
-    public UUID create(CatalogArea area, CatalogEntry proposed, UUID actor) {
+    public UUID create(CatalogArea area, CatalogEntry proposed, Relations relations, UUID actor) {
         lock(area);
         if (proposed instanceof de.paladinsinn.torg.codex.domain.model.Publication publication
                 && exists("SELECT count(p) FROM Publication p WHERE p.codexId = :key", publication.codexId())) {
@@ -131,6 +135,7 @@ public class JpaEditorialCatalogWriter implements EditorialCatalogWritePort {
         if (entity instanceof TorgEntity torg && !(entity instanceof Cosm)) {
             torg.setSlugSeed(CatalogSlugs.reserveSeed(proposed.name(), id, claimed(area, id)));
         }
+        relate(entity, relations, actor);
         commit(() -> audit.append(actor, area.singularTag(), id, CREATE_ACTION, 0L));
         return id;
     }
@@ -143,6 +148,17 @@ public class JpaEditorialCatalogWriter implements EditorialCatalogWritePort {
                 row -> CatalogSlugs.seedOrName((String) row[1], (String) row[2])).values());
         rows.forEach(row -> claimed.add(CatalogSlugs.normalize(CatalogSlugs.seedOrName((String) row[1], (String) row[2]))));
         return claimed;
+    }
+
+    /** Guards the related records first, so none of them is loaded before its revision is advanced. */
+    private void relate(Object entity, Relations relations, UUID actor) {
+        if (relations.memberships().isEmpty() && relations.guards().isEmpty()) {
+            return;
+        }
+        commit(() -> {
+            relationships.guard(relations.guards(), actor);
+            relationships.apply(entity, relations);
+        });
     }
 
     private void lock(CatalogArea area) {
@@ -207,7 +223,8 @@ public class JpaEditorialCatalogWriter implements EditorialCatalogWritePort {
         return type;
     }
 
-    private static String entity(CatalogArea area) {
+    /** JPQL entity name of an area. */
+    static String entity(CatalogArea area) {
         return type(area).getSimpleName();
     }
 }

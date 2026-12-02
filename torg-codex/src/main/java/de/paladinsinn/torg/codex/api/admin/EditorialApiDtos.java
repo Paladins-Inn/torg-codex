@@ -52,11 +52,12 @@ final class EditorialApiDtos {
      * @param choices enum choices
      * @param children nested descriptors
      * @param targetArea referenced area
+     * @param relationship whether the field changes only through relationship deltas
      */
     record Field(String key, String label, String kind, boolean required, boolean mutable, boolean repeated,
                  @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> choices,
                  @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Field> children,
-                 @JsonInclude(JsonInclude.Include.NON_NULL) String targetArea) {
+                 @JsonInclude(JsonInclude.Include.NON_NULL) String targetArea, boolean relationship) {
     }
 
     /**
