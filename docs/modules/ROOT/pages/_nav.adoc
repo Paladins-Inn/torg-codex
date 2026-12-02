@@ -1,0 +1,3 @@
+include::partial$config.adoc[]
+* Operations
+** xref:editorial-keycloak-setup.adoc[]
