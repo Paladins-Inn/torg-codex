@@ -15,12 +15,13 @@ final class EditorialApiDtos {
     }
 
     /**
-     * Search hit or record identity.
+     * Search hit, choice or record identity.
      * @param area catalog area
      * @param id record UUID
      * @param name display name
+     * @param markupKey server-issued key of an authorized choice, omitted otherwise
      */
-    record Result(String area, UUID id, String name) {
+    record Result(String area, UUID id, String name, @JsonInclude(JsonInclude.Include.NON_NULL) String markupKey) {
     }
 
     /**

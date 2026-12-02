@@ -35,6 +35,8 @@ import java.util.UUID;
 
 /**
  * Framework-independent domain model for a named collection of spells.
+ *
+ * <p>{@code slugSeed} is the persisted base of the stable reader slug; {@code null} derives it from the name.
  */
 public record SpellList(
     @NotNull UUID id,
@@ -46,7 +48,8 @@ public record SpellList(
     List<UUID> spells,
     String text,
     String notes,
-    String disableIf
+    String disableIf,
+    String slugSeed
 ) implements ProductBoundEntry, ReferencesEntries<SpellList> {
 
     @Override
@@ -66,7 +69,7 @@ public record SpellList(
 
     @Override
     public SpellList withReferencedEntries(List<UUID> referencedEntries) {
-        return new SpellList(id, name, clearanceLevel, products, cosms, unlockingPerks, referencedEntries, text, notes, disableIf);
+        return new SpellList(id, name, clearanceLevel, products, cosms, unlockingPerks, referencedEntries, text, notes, disableIf, slugSeed);
     }
 
     @Override

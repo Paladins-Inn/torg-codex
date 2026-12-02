@@ -19,12 +19,41 @@ public interface EditorialCatalog {
     int DEFAULT_PAGE_SIZE = 25;
 
     /**
-     * An authorized search hit without source.
+     * An authorized search hit or choice without source.
      * @param area canonical catalog area path segment
      * @param id stable record identity
      * @param name display name
+     * @param markupKey server-issued key of an authorized choice, such as a publication Codex ID or a reference
+     *                  slug; {@code null} for search hits
      */
-    record Summary(String area, UUID id, String name) { }
+    record Summary(String area, UUID id, String name, String markupKey) {
+        public Summary(String area, UUID id, String name) {
+            this(area, id, name, null);
+        }
+    }
+
+    /** Purposes of choice lookups. */
+    enum Purpose {
+        /** Publications the caller may assign to a record. */
+        ASSIGNMENT,
+        /** Publications the caller may name in a DRM marker. */
+        DRM_MARKER,
+        /** Targets of Codex links (guided insertion arrives with US5). */
+        CODEX_LINK,
+        /** Targets of a reference field. */
+        RELATIONSHIP
+    }
+
+    /**
+     * A choice lookup.
+     * @param purpose what the choice is used for
+     * @param record record being edited, or {@code null} for a creation
+     * @param field reference field key, required for relationship lookups
+     * @param query case-insensitive name filter, or {@code null}
+     * @param offset first result
+     * @param limit page size between 1 and {@link #MAX_PAGE_SIZE}
+     */
+    record ChoiceQuery(Purpose purpose, UUID record, String field, String query, int offset, int limit) { }
 
     /**
      * @param items authorized summaries sorted by name and UUID
@@ -105,6 +134,15 @@ public interface EditorialCatalog {
     List<Field> fields(String area, UUID record);
 
     Record read(String area, UUID id);
+
+    /**
+     * Creates a record from the change with a generated UUID and the initial revision, after the same scope, field
+     * and markup checks as an update; returns the committed record.
+     */
+    Record create(String area, Change change);
+
+    /** Authorized, paged choices for assignments, markers or reference fields; never contains source. */
+    Page choices(String area, ChoiceQuery query);
 
     /** Saves the change if {@code expectedRevision} is still current; returns the committed record. */
     Record update(String area, UUID id, long expectedRevision, Change change);

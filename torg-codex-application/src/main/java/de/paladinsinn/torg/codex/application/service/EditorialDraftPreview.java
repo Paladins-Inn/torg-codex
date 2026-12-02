@@ -6,15 +6,14 @@ import de.paladinsinn.torg.codex.domain.access.CatalogAccessPolicy;
 import de.paladinsinn.torg.codex.domain.access.OwnedProducts;
 import de.paladinsinn.torg.codex.domain.markup.ConditionalBlockProcessor;
 import de.paladinsinn.torg.codex.domain.markup.TorgMarkupService;
-import de.paladinsinn.torg.codex.domain.model.Spell;
+import de.paladinsinn.torg.codex.domain.model.CatalogEntry;
+import de.paladinsinn.torg.codex.domain.model.ProductBoundEntry;
 import lombok.RequiredArgsConstructor;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 /**
  * Renders an authorized draft for a simulated reader with the same entry gating and the same sanitized markup
@@ -30,40 +29,34 @@ public final class EditorialDraftPreview implements EditorialPreview {
 
     @Override
     public Rendering preview(String area, UUID record, EditorialCatalog.Change change) {
-        Spell draft = catalog.prepare(area, record, change).proposed();
+        CatalogEntry draft = catalog.draft(area, record, change);
         OwnedProducts simulated = OwnedProducts.anonymous();
         List<String> products = List.copyOf(simulated.codexIds());
-        return switch (policy.decide(draft, simulated)) {
+        if (!(draft instanceof ProductBoundEntry bound)) {
+            return new Rendering(Visibility.READABLE, products, sections(draft, simulated.codexIds()));
+        }
+        return switch (policy.decide(bound, simulated)) {
             case GRANTED -> new Rendering(Visibility.READABLE, products, sections(draft, simulated.codexIds()));
             case TEASER -> new Rendering(Visibility.TEASER, products, List.of());
             case UNASSIGNED -> new Rendering(Visibility.HIDDEN, products, List.of());
         };
     }
 
-    private List<Section> sections(Spell draft, Set<String> owned) {
+    private List<Section> sections(CatalogEntry draft, Set<String> owned) {
         List<Section> sections = new ArrayList<>();
-        plain(sections, "Axiom", draft.axiom(), owned);
-        if (draft.requiredSkills() != null && !draft.requiredSkills().isEmpty()) {
-            plain(sections, "Required skills", new TreeMap<>(draft.requiredSkills()).entrySet().stream()
-                    .map(skill -> skill.getKey() + " " + skill.getValue()).collect(Collectors.joining(", ")), owned);
-        }
-        plain(sections, "Casting time", draft.castingTime(), owned);
-        if (draft.dn() != null) {
-            plain(sections, "Difficulty", draft.dn().text() != null ? draft.dn().text() : draft.dn().level(), owned);
-        }
-        plain(sections, "Range", draft.range(), owned);
-        plain(sections, "Duration", draft.duration(), owned);
-        String html = markup.render(draft.text(), owned);
-        if (!html.isBlank()) {
-            sections.add(new Section("Text", html, null));
+        for (var value : EditorialFields.previewValues(draft)) {
+            if (value.getKey().kind() == EditorialCatalog.Kind.MARKDOWN) {
+                String html = markup.render(value.getValue(), owned);
+                if (!html.isBlank()) {
+                    sections.add(new Section(value.getKey().label(), html, null));
+                }
+            } else {
+                String visible = conditions.process(value.getValue(), owned).strip();
+                if (!visible.isEmpty()) {
+                    sections.add(new Section(value.getKey().label(), null, visible));
+                }
+            }
         }
         return sections;
-    }
-
-    private void plain(List<Section> sections, String label, String value, Set<String> owned) {
-        String visible = value == null ? "" : conditions.process(value, owned).strip();
-        if (!visible.isEmpty()) {
-            sections.add(new Section(label, null, visible));
-        }
     }
 }

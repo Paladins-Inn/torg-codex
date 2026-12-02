@@ -57,7 +57,8 @@ public final class EditorialScope {
                 return assigned(publication.codexId());
             }
             if (!(entry instanceof ProductBoundEntry bound) || bound.products() == null
-                    || bound.products().isEmpty() || !bound.products().stream().allMatch(this::assigned)) {
+                    || bound.products().isEmpty() || !bound.products().stream().allMatch(this::assigned)
+                    || !field(bound.slugSeed())) {
                 return false;
             }
             return switch (bound) {

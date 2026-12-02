@@ -48,6 +48,10 @@ public final class EditorialCatalogException extends RuntimeException {
         return new EditorialCatalogException(Reason.INVALID, "The change is invalid.", issues);
     }
 
+    public static EditorialCatalogException conflict(List<EditorialCatalog.Issue> issues) {
+        return new EditorialCatalogException(Reason.CONFLICT, "The change conflicts with an existing record.", issues);
+    }
+
     public Reason reason() {
         return reason;
     }

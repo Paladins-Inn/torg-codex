@@ -24,13 +24,17 @@ Unix socket and set `TESTCONTAINERS_RYUK_DISABLED=true`.
 Once T010 installs `torg_editorial_publication_resource(publication_id, resource_id)`,
 append `editorial-resource-seed.sql` to the seed batch and put
 `editorial-resource-cleanup.sql` before the catalog cleanup. Neither fixture
-creates a production table or assigns a role.
+creates a production table or assigns a role. Suites that create records through
+the editor (US2) run `editorial-created-cleanup.sql` first in the cleanup batch;
+it removes the suite's audited creations (editor subjects prefixed with the suite
+name), records named `<suite> …`, publications with Codex IDs `<suite>-…`, and all
+element-collection rows of them and of the fixture keys.
 
 After implementation, run the focused integration classes planned for this feature, then the whole reactor:
 
 ```sh
 ./mvnw -pl torg-codex -am \
-  -Dit.test='EditorialSecurityIT,EditorialCatalogIT,EditorialApiContractIT,EditorialEditorBrowserIT,EditorialIdentityLifecycleIT' \
+  -Dit.test='EditorialSecurityIT,EditorialCatalogIT,EditorialApiContractIT,EditorialEditorBrowserIT,EditorialIdentityLifecycleIT,EditorialLinkStabilityIT' \
   -Dfailsafe.failIfNoSpecifiedTests=false verify
 
 ./mvnw clean verify

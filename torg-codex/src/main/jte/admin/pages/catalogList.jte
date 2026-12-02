@@ -1,7 +1,22 @@
 @param de.paladinsinn.torg.codex.web.admin.EditorialViews.ListPage page
 
 @template.admin.layout.page(title = page.chrome().title(), csrf = page.chrome().csrf(), toastRegion = page.chrome().toasts(), content = @`
-    <h1 class="h3 mb-3"><i class="bi bi-pencil-square me-2"></i>${page.areaLabel()}</h1>
+    <nav class="mb-3" aria-label="Catalog categories">
+        <ul class="nav nav-pills flex-wrap gap-1" id="editorial-areas">
+            @for(var area : page.areas())
+                <li class="nav-item">
+                    <a class="nav-link py-1 px-2 ${area.checked() ? "active" : ""}" href="${area.value()}"
+                       aria-current="${area.checked() ? "page" : null}">${area.label()}</a>
+                </li>
+            @endfor
+        </ul>
+    </nav>
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <h1 class="h3 mb-0"><i class="bi bi-pencil-square me-2"></i>${page.areaLabel()}</h1>
+        <a class="btn btn-outline-primary" id="editorial-create" href="${page.createPath()}">
+            <i class="bi bi-plus-lg me-1"></i>New entry
+        </a>
+    </div>
     <form class="row g-2 mb-3" method="get" action="/admin/catalog/${page.area()}" role="search">
         <div class="col-auto flex-grow-1">
             <label class="visually-hidden" for="editorial-search">Search by name</label>

@@ -65,6 +65,13 @@ public abstract class TorgEntity {
     private long editorialRevision;
 
     /**
+     * Persisted base of the stable reader slug. {@code null} derives the slug from the name; the editorial writer
+     * pins the legacy base on the first rename and reserves a collision-free seed on creation.
+     */
+    @Column(name = "slug_seed")
+    private String slugSeed;
+
+    /**
      * Access clearance level for product-gating.
      * {@code null} means publicly accessible.
      * Stored as the Greek symbol (e.g. {@code "α"}) via {@link ClearanceLevelConverter}.

@@ -1,42 +1,100 @@
 package de.paladinsinn.torg.codex.api.configuration;
 
+import de.paladinsinn.torg.codex.application.port.in.CatalogQuery;
 import de.paladinsinn.torg.codex.application.port.in.RestrictedCatalogQuery;
 import de.paladinsinn.torg.codex.application.port.out.EditorialActorPort;
 import de.paladinsinn.torg.codex.application.port.out.EditorialCatalogWritePort;
 import de.paladinsinn.torg.codex.application.port.out.EditorialPermissionsPort;
+import de.paladinsinn.torg.codex.application.port.out.EditorialPublicationRegistry;
 import de.paladinsinn.torg.codex.application.port.out.EditorialReferenceLookup;
 import de.paladinsinn.torg.codex.application.service.EditorialCatalogService;
 import de.paladinsinn.torg.codex.application.service.EditorialDraftPreview;
-import de.paladinsinn.torg.codex.application.service.EditorialMarkupValidator;
+import de.paladinsinn.torg.codex.application.service.EditorialSources;
 import de.paladinsinn.torg.codex.domain.access.EditorialScope;
+import de.paladinsinn.torg.codex.domain.catalog.CatalogArea;
 import de.paladinsinn.torg.codex.domain.markup.TorgMarkupService;
+import de.paladinsinn.torg.codex.domain.model.Article;
+import de.paladinsinn.torg.codex.domain.model.Cosm;
+import de.paladinsinn.torg.codex.domain.model.Item;
+import de.paladinsinn.torg.codex.domain.model.Miracle;
+import de.paladinsinn.torg.codex.domain.model.MiracleList;
+import de.paladinsinn.torg.codex.domain.model.Perk;
+import de.paladinsinn.torg.codex.domain.model.PerkGroup;
+import de.paladinsinn.torg.codex.domain.model.Power;
+import de.paladinsinn.torg.codex.domain.model.PowerList;
+import de.paladinsinn.torg.codex.domain.model.Publication;
+import de.paladinsinn.torg.codex.domain.model.Race;
+import de.paladinsinn.torg.codex.domain.model.Shard;
 import de.paladinsinn.torg.codex.domain.model.Spell;
+import de.paladinsinn.torg.codex.domain.model.SpellList;
+import de.paladinsinn.torg.codex.domain.model.Tag;
+import de.paladinsinn.torg.codex.domain.model.Threat;
+import de.paladinsinn.torg.codex.domain.model.Vehicle;
+import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.ResolvableType;
 
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Optional;
 
 /**
  * Composition root of the editorial use cases shared by the admin browser and API. It binds the restricted
- * spell query, the effective editorial permissions and the transactional write port through interface types
- * only. Without editorial credentials (non-web contexts) every operation fails closed.
+ * queries of the 14 product-bound areas, the public reference queries, the effective editorial permissions, the
+ * transactional write port and the publication registry through interface types only. Without editorial
+ * credentials (non-web contexts) every operation fails closed and nothing is registered.
  */
 @Configuration
 public class EditorialCatalogConfiguration {
+    private static final Map<CatalogArea, Class<?>> RESTRICTED = restricted();
+
+    private static Map<CatalogArea, Class<?>> restricted() {
+        Map<CatalogArea, Class<?>> types = new EnumMap<>(CatalogArea.class);
+        types.put(CatalogArea.COSM, Cosm.class);
+        types.put(CatalogArea.RACE, Race.class);
+        types.put(CatalogArea.PERK, Perk.class);
+        types.put(CatalogArea.PERK_GROUP, PerkGroup.class);
+        types.put(CatalogArea.SPELL, Spell.class);
+        types.put(CatalogArea.SPELL_LIST, SpellList.class);
+        types.put(CatalogArea.MIRACLE, Miracle.class);
+        types.put(CatalogArea.MIRACLE_LIST, MiracleList.class);
+        types.put(CatalogArea.POWER, Power.class);
+        types.put(CatalogArea.POWER_LIST, PowerList.class);
+        types.put(CatalogArea.ITEM, Item.class);
+        types.put(CatalogArea.VEHICLE, Vehicle.class);
+        types.put(CatalogArea.SHARD, Shard.class);
+        types.put(CatalogArea.THREAT, Threat.class);
+        return Map.copyOf(types);
+    }
 
     @Bean
-    EditorialCatalogService editorialCatalog(RestrictedCatalogQuery<Spell> spellCatalogQuery,
-                                             ObjectProvider<EditorialPermissionsPort> permissions,
-                                             ObjectProvider<EditorialActorPort> actors,
-                                             EditorialCatalogWritePort writer, EditorialReferenceLookup references) {
-        return new EditorialCatalogService(spellCatalogQuery,
-                permissions.getIfAvailable(() -> operation -> EditorialScope.Grants.NONE),
-                actors.getIfAvailable(() -> Optional::empty), writer, new EditorialMarkupValidator(references));
+    EditorialSources editorialSources(ListableBeanFactory beans, CatalogQuery<Publication> publicationCatalogQuery,
+                                      CatalogQuery<Article> articleCatalogQuery, CatalogQuery<Tag> tagCatalogQuery,
+                                      ObjectProvider<EditorialPermissionsPort> permissions) {
+        var sources = EditorialSources.builder(publicationCatalogQuery, grants(permissions))
+                .articles(articleCatalogQuery).tags(tagCatalogQuery);
+        RESTRICTED.forEach((area, type) -> sources.restricted(area, beans.<RestrictedCatalogQuery<?>>getBeanProvider(
+                ResolvableType.forClassWithGenerics(RestrictedCatalogQuery.class, type)).getObject()));
+        return sources.build();
+    }
+
+    @Bean
+    EditorialCatalogService editorialCatalog(EditorialSources sources, ObjectProvider<EditorialPermissionsPort> permissions,
+                                             ObjectProvider<EditorialActorPort> actors, EditorialCatalogWritePort writer,
+                                             EditorialReferenceLookup references,
+                                             ObjectProvider<EditorialPublicationRegistry> registry) {
+        return new EditorialCatalogService(sources, grants(permissions), actors.getIfAvailable(() -> Optional::empty),
+                writer, references, registry.getIfAvailable(() -> EditorialPublicationRegistry.NONE));
     }
 
     @Bean
     EditorialDraftPreview editorialPreview(EditorialCatalogService editorialCatalog, TorgMarkupService markupService) {
         return new EditorialDraftPreview(editorialCatalog, markupService);
+    }
+
+    private static EditorialPermissionsPort grants(ObjectProvider<EditorialPermissionsPort> permissions) {
+        return permissions.getIfAvailable(() -> operation -> EditorialScope.Grants.NONE);
     }
 }

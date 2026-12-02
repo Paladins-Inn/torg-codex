@@ -9,10 +9,14 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+/**
+ * Persists the mapping of publications to their Keycloak resources; never grants, roles or credentials.
+ */
 @Repository
 @RequiredArgsConstructor
 public class JpaEditorialPublicationResourceAdapter implements EditorialPublicationResources {
@@ -42,5 +46,19 @@ public class JpaEditorialPublicationResourceAdapter implements EditorialPublicat
         } else if (!existing.get().getResourceId().equals(resourceId)) {
             throw new IllegalStateException("Publication already registered with a different resource");
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> resourceOf(UUID publicationId) {
+        return resources.findById(publicationId).map(EditorialPublicationResource::getResourceId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, String> unregistered() {
+        return resources.unregistered().stream().collect(Collectors.toUnmodifiableMap(
+                EditorialPublicationResourceRepository.Publication::getId,
+                EditorialPublicationResourceRepository.Publication::getCodexId));
     }
 }

@@ -152,6 +152,50 @@ interface EditorialAuditRepository {
 }
 
 
+interface EditorialEntityMapper {
+	{method} +specialAbilities ( source : Threat , target : Threat ) : void
+	{method}  {abstract} +update ( source : Article , target : Article ) : void
+	{method}  {abstract} +update ( source : Cosm , target : Cosm ) : void
+	{method}  {abstract} +update ( source : Item , target : Item ) : void
+	{method}  {abstract} +update ( source : Miracle , target : Miracle ) : void
+	{method}  {abstract} +update ( source : MiracleList , target : MiracleList ) : void
+	{method}  {abstract} +update ( source : Perk , target : Perk ) : void
+	{method}  {abstract} +update ( source : PerkGroup , target : PerkGroup ) : void
+	{method}  {abstract} +update ( source : Power , target : Power ) : void
+	{method}  {abstract} +update ( source : PowerList , target : PowerList ) : void
+	{method}  {abstract} +update ( source : Publication , target : Publication ) : void
+	{method}  {abstract} +update ( source : Race , target : Race ) : void
+	{method}  {abstract} +update ( source : Shard , target : Shard ) : void
+	{method}  {abstract} +update ( source : Spell , target : Spell ) : void
+	{method}  {abstract} +update ( source : SpellList , target : SpellList ) : void
+	{method}  {abstract} +update ( source : Tag , target : Tag ) : void
+	{method}  {abstract} +update ( source : Threat , target : Threat ) : void
+	{method}  {abstract} +update ( source : Vehicle , target : Vehicle ) : void
+}
+
+
+class EditorialEntityMapperImpl {
+	{method} +update ( source : Article , target : Article ) : void
+	{method} +update ( source : Cosm , target : Cosm ) : void
+	{method} +update ( source : Item , target : Item ) : void
+	{method} +update ( source : Miracle , target : Miracle ) : void
+	{method} +update ( source : MiracleList , target : MiracleList ) : void
+	{method} +update ( source : Perk , target : Perk ) : void
+	{method} +update ( source : PerkGroup , target : PerkGroup ) : void
+	{method} +update ( source : Power , target : Power ) : void
+	{method} +update ( source : PowerList , target : PowerList ) : void
+	{method} +update ( source : Publication , target : Publication ) : void
+	{method} +update ( source : Race , target : Race ) : void
+	{method} +update ( source : Shard , target : Shard ) : void
+	{method} +update ( source : Spell , target : Spell ) : void
+	{method} +update ( source : SpellList , target : SpellList ) : void
+	{method} +update ( source : Tag , target : Tag ) : void
+	{method} +update ( source : Threat , target : Threat ) : void
+	{method} +update ( source : Vehicle , target : Vehicle ) : void
+	{method} #vehicleWeaponListToVehicleWeaponList ( list : List ) : List
+}
+
+
 class EditorialIdentity {
 	{field} -closedAt : Instant
 	{field} +displayName : String
@@ -185,16 +229,7 @@ class EditorialPublicationResource {
 
 interface EditorialPublicationResourceRepository {
 	{method}  {abstract} +registered ( ids : Set ) : List
-}
-
-
-interface EditorialSpellMapper {
-	{method}  {abstract} +update ( source : Spell , target : Spell ) : void
-}
-
-
-class EditorialSpellMapperImpl {
-	{method} +update ( source : Spell , target : Spell ) : void
+	{method}  {abstract} +unregistered () : List
 }
 
 
@@ -280,12 +315,23 @@ class JpaEditorialAuditAdapter {
 
 
 class JpaEditorialCatalogWriter {
+	{field} {static} -CREATE_ACTION : String
 	{field} {static} -ENTITIES : Map
+	{field} {static} -LOCK_NAMESPACE : long
+	{field} {static} -LOCK_PREFIX : long
 	{field} {static} -UPDATE_ACTION : String
 	{field} -entities : EntityManager
+	{method} -apply ( proposed : CatalogEntry , entity : Object ) : void
+	{method} -claimed ( area : CatalogArea , created : UUID ) : Set
+	{method} -commit ( step : Runnable ) : void
+	{method} +create ( area : CatalogArea , proposed : CatalogEntry , actor : UUID ) : UUID
 	{method}  {static} -entities () : Map
 	{method}  {static} -entity ( area : CatalogArea ) : String
+	{method} -exists ( query : String , key : String ) : boolean
+	{method}  {static} -instantiate ( area : CatalogArea ) : Object
+	{method} -lock ( area : CatalogArea ) : void
 	{method} +revision ( area : CatalogArea , id : UUID ) : OptionalLong
+	{method}  {static} -type ( area : CatalogArea ) : Class
 	{method} +update ( area : CatalogArea , proposed : CatalogEntry , expectedRevision : long , actor : UUID ) : long
 }
 
@@ -302,11 +348,15 @@ class JpaEditorialIdentityAdapter {
 class JpaEditorialPublicationResourceAdapter {
 	{method} +register ( publicationId : UUID , resourceId : String ) : void
 	{method} +registered ( codexIds : Set ) : Map
+	{method} +resourceOf ( publicationId : UUID ) : Optional
+	{method} +unregistered () : Map
 }
 
 
 class JpaEditorialReferenceAdapter {
 	{field} -entities : EntityManager
+	{method}  {static} -entity ( area : CatalogArea ) : String
+	{method} +existing ( area : CatalogArea , ids : Set ) : Set
 	{method} +knownPublications ( codexIds : Set ) : Set
 	{method} +resolvableReferences ( type : EntityType , identifiers : Set ) : Set
 }
@@ -639,12 +689,19 @@ class ProseListToMarkdownChange {
 class Publication {
 	{field} {static} -DRIVETHRURPG_COVER_BASE : String
 	{field} +codexId : String
+	{field} -editorialRevision : long
 	{field} +id : UUID
 	{field} +name : String
 	{field} +primaryProductId : int
 	{field} +productIds : Set
 	{field} +thirdParty : String
 	{method} +getCoverURL () : String
+}
+
+
+interface Publication {
+	{method}  {abstract} +getCodexId () : String
+	{method}  {abstract} +getId () : UUID
 }
 
 
@@ -898,6 +955,7 @@ abstract class TorgEntity {
 	{field} -editorialRevision : long
 	{field} +id : UUID
 	{field} +name : String
+	{field} +slugSeed : String
 	{method} #render ( rawText : String ) : String
 	{method} +withCensor ( censor : Censor ) : TorgEntity
 }
@@ -984,9 +1042,9 @@ Cosm --|>  TorgEntity
 CosmEntityMapperImpl -->  ValueObjectMapper : valueObjectMapper
 CosmEntityMapperImpl ..|>  CosmEntityMapper
 DatabaseChangeLog -->  DatabaseChangeLogId : changeLogId
+EditorialEntityMapperImpl -->  ValueObjectMapper : valueObjectMapper
+EditorialEntityMapperImpl ..|>  EditorialEntityMapper
 EditorialPublicationResource -->  Publication :  @OneToOne\npublication
-EditorialSpellMapperImpl -->  ValueObjectMapper : valueObjectMapper
-EditorialSpellMapperImpl ..|>  EditorialSpellMapper
 Item --|>  TorgEntity
 ItemEntityMapperImpl -->  ValueObjectMapper : valueObjectMapper
 ItemEntityMapperImpl ..|>  ItemEntityMapper
@@ -998,9 +1056,8 @@ JpaCatalogReferenceAdapter *--  PublicationRepository : publicationRepository
 JpaCosmPersistenceAdapter *--  CosmEntityMapper : mapper
 JpaCosmPersistenceAdapter *--  CosmRepository : repository
 JpaEditorialAuditAdapter *--  EditorialAuditRepository : audits
-JpaEditorialCatalogWriter *--  EditorialSpellMapper : spellMapper
+JpaEditorialCatalogWriter *--  EditorialEntityMapper : mapper
 JpaEditorialCatalogWriter *--  JpaEditorialAuditAdapter : audit
-JpaEditorialCatalogWriter *--  SpellRepository : spells
 JpaEditorialIdentityAdapter *--  EditorialIdentityRepository : identities
 JpaEditorialPublicationResourceAdapter *--  EditorialPublicationResourceRepository : resources
 JpaEditorialPublicationResourceAdapter *--  PublicationRepository : publications

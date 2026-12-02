@@ -2,6 +2,7 @@ package de.paladinsinn.security.editorial;
 
 import de.paladinsinn.torg.codex.application.port.out.EditorialIdentityPort;
 import de.paladinsinn.torg.codex.application.port.out.EditorialPermissionsPort.Operation;
+import de.paladinsinn.torg.codex.application.port.out.EditorialPublicationRegistry;
 import de.paladinsinn.torg.codex.application.port.out.EditorialPublicationResources;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -74,6 +75,24 @@ public class EditorialSecurityConfig {
         factory.setConnectTimeout(CONNECT_TIMEOUT);
         factory.setReadTimeout(READ_TIMEOUT);
         return new KeycloakEditorialPermissions(provider, identities, mappings, RestClient.builder().requestFactory(factory).build());
+    }
+
+    /** Registers committed publications at the Protection API; without IdP configuration nothing is registered. */
+    @Bean
+    EditorialPublicationRegistry editorialPublicationRegistry(EditorialPublicationResources mappings) {
+        if (!provider.configured()) {
+            return EditorialPublicationRegistry.NONE;
+        }
+        var factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(CONNECT_TIMEOUT);
+        factory.setReadTimeout(READ_TIMEOUT);
+        return new KeycloakEditorialPublicationRegistry(provider, mappings,
+                RestClient.builder().requestFactory(factory).build());
+    }
+
+    @Bean
+    EditorialPublicationReconciler editorialPublicationReconciler(EditorialPublicationRegistry registry) {
+        return new EditorialPublicationReconciler(registry);
     }
 
     @Bean

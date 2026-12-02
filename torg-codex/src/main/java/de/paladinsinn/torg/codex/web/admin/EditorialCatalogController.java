@@ -22,6 +22,7 @@ import org.springframework.web.servlet.View;
 import org.springframework.web.util.UriUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -29,18 +30,22 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
- * Admin browser surface of the editorial catalog (ADR-020, ADR-025, ADR-026): search, edit form with full
- * source, explicit save and a CSRF-protected, server-rendered "Simulated reader" preview. Every request goes
- * through the shared {@link EditorialCatalog} rules; drafts are only echoed back while the editor is still
- * authorized for the record, and a missing or out-of-scope record shows no draft.
+ * Admin browser surface of the editorial catalog (ADR-020, ADR-025, ADR-026) for all 17 categories: search,
+ * creation and edit forms with typed fields and full source, explicit save and a CSRF-protected, server-rendered
+ * "Simulated reader" preview. Every request goes through the shared {@link EditorialCatalog} rules; drafts are
+ * only echoed back while the editor is still authorized for the record, and a missing or out-of-scope record
+ * shows no draft.
  */
 @Controller
 @RequiredArgsConstructor
 public class EditorialCatalogController {
     private static final String BASE = "/admin/catalog/";
     private static final String MODEL = "page";
+    private static final String EDIT = "admin/pages/catalogEdit";
     private static final String NOT_FOUND = "admin/pages/catalogNotFound";
+    private static final String DENIED = "admin/pages/catalogDenied";
     private static final Pattern REVISION = Pattern.compile("0|[1-9][0-9]{0,18}");
+    private static final int CHOICES = EditorialCatalog.MAX_PAGE_SIZE;
     private final EditorialCatalog catalog;
     private final EditorialPreview previews;
     private final WebNotificationSupport notifications;
@@ -61,10 +66,66 @@ public class EditorialCatalogController {
                     + UriUtils.encodeQueryParam(q, StandardCharsets.UTF_8) + "&offset=" + page.nextOffset();
             model.addAttribute(MODEL, new EditorialViews.ListPage(chrome(label(area), request), area, label(area), q,
                     page.items().stream().map(hit -> new EditorialViews.Hit(hit.id(), hit.name(), BASE + area + "/" + hit.id()))
-                            .toList(), next));
+                            .toList(), next, areas(area)));
             return "admin/pages/catalogList";
         } catch (EditorialCatalogException failure) {
             return notFound(model, request, response);
+        }
+    }
+
+    @GetMapping(BASE + "{area}/new")
+    public String creation(@PathVariable String area, Model model, HttpServletRequest request,
+                           HttpServletResponse response) {
+        try {
+            model.addAttribute(MODEL, creationPage(area, null, List.of(), null, request));
+            return EDIT;
+        } catch (EditorialCatalogException failure) {
+            return failure(failure, model, request, response);
+        }
+    }
+
+    @PostMapping(BASE + "{area}")
+    public String create(@PathVariable String area, @RequestParam MultiValueMap<String, String> form, Model model,
+                         HttpServletRequest request, HttpServletResponse response) {
+        try {
+            var record = catalog.create(area, EditorialForms.change(form, catalog.fields(area, null)));
+            request.setAttribute(View.RESPONSE_STATUS_ATTRIBUTE, HttpStatus.SEE_OTHER);
+            return "redirect:" + BASE + area + "/" + record.summary().id() + "?saved=1";
+        } catch (EditorialCatalogException failure) {
+            try {
+                var message = new EditorialViews.Message("danger", failure.getMessage(), problems(failure));
+                model.addAttribute(MODEL, creationPage(area, form, List.of(message), null, request));
+            } catch (EditorialCatalogException lost) {
+                return failure(lost, model, request, response);
+            }
+            response.setStatus(status(failure).value());
+            return EDIT;
+        }
+    }
+
+    @PostMapping(BASE + "{area}/preview")
+    public String previewCreation(@PathVariable String area, @RequestParam MultiValueMap<String, String> form,
+                                  @RequestHeader(name = "HX-Request", required = false) String htmx, Model model,
+                                  HttpServletRequest request, HttpServletResponse response) {
+        EditorialViews.Preview preview;
+        try {
+            preview = EditorialForms.preview(previews.preview(area, null,
+                    EditorialForms.change(form, catalog.fields(area, null))));
+        } catch (EditorialCatalogException failure) {
+            if (failure.reason() == EditorialCatalogException.Reason.NOT_FOUND) {
+                return notFound(model, request, response);
+            }
+            preview = new EditorialViews.Preview("UNAVAILABLE", List.of(), List.of(), problems(failure));
+        }
+        if (htmx != null) {
+            model.addAttribute("preview", preview);
+            return "admin/fragments/editorialPreview";
+        }
+        try {
+            model.addAttribute(MODEL, creationPage(area, form, List.of(), preview, request));
+            return EDIT;
+        } catch (EditorialCatalogException failure) {
+            return failure(failure, model, request, response);
         }
     }
 
@@ -78,7 +139,7 @@ public class EditorialCatalogController {
                     : List.of(new EditorialViews.Message("success", "Saved.", List.of()));
             model.addAttribute(MODEL, page(record, String.valueOf(record.revision()), null, messages, saved != null,
                     null, request));
-            return "admin/pages/catalogEdit";
+            return EDIT;
         } catch (EditorialCatalogException failure) {
             return notFound(model, request, response);
         }
@@ -93,7 +154,7 @@ public class EditorialCatalogController {
             if (revision == null || !REVISION.matcher(revision).matches()) {
                 throw EditorialCatalogException.stale();
             }
-            var change = EditorialForms.change(form, catalog.fields(area, null));
+            var change = EditorialForms.change(form, catalog.fields(area, id));
             catalog.update(area, id, Long.parseLong(revision), change);
             // Post/Redirect/Get with 303 so a reload never resubmits the save.
             request.setAttribute(View.RESPONSE_STATUS_ATTRIBUTE, HttpStatus.SEE_OTHER);
@@ -110,7 +171,7 @@ public class EditorialCatalogController {
                           HttpServletRequest request, HttpServletResponse response) {
         EditorialViews.Preview preview;
         try {
-            var change = EditorialForms.change(form, catalog.fields(area, null));
+            var change = EditorialForms.change(form, catalog.fields(area, id));
             preview = EditorialForms.preview(previews.preview(area, id, change));
         } catch (EditorialCatalogException failure) {
             if (failure.reason() == EditorialCatalogException.Reason.NOT_FOUND) {
@@ -127,7 +188,7 @@ public class EditorialCatalogController {
             var record = catalog.read(area, id);
             model.addAttribute(MODEL, page(record, revision == null ? String.valueOf(record.revision()) : revision, form,
                     List.of(), false, preview, request));
-            return "admin/pages/catalogEdit";
+            return EDIT;
         } catch (EditorialCatalogException failure) {
             return notFound(model, request, response);
         }
@@ -158,17 +219,49 @@ public class EditorialCatalogController {
         var message = new EditorialViews.Message("danger", failure.getMessage(), problems(failure));
         exchange.model().addAttribute(MODEL, page(current, revision == null ? String.valueOf(current.revision()) : revision,
                 form, List.of(message), false, null, exchange.request()));
-        return "admin/pages/catalogEdit";
+        return EDIT;
     }
 
     private EditorialViews.EditPage page(EditorialCatalog.Record record, String revision,
                                          MultiValueMap<String, String> draft, List<EditorialViews.Message> messages,
                                          boolean saved, EditorialViews.Preview preview, HttpServletRequest request) {
         String area = record.summary().area();
-        var fields = catalog.fields(area, null);
+        var fields = catalog.fields(area, record.summary().id());
         Map<String, Object> values = record.values();
         return new EditorialViews.EditPage(chrome(record.summary().name(), request), area, label(area), record.summary().id(),
-                record.summary().name(), revision, EditorialForms.inputs(fields, values, draft), messages, saved, preview);
+                record.summary().name(), revision, EditorialForms.inputs(fields, values, draft,
+                assignable(area, fields, record.summary().id())), messages, saved, preview);
+    }
+
+    private EditorialViews.EditPage creationPage(String area, MultiValueMap<String, String> draft,
+                                                 List<EditorialViews.Message> messages, EditorialViews.Preview preview,
+                                                 HttpServletRequest request) {
+        var fields = catalog.fields(area, null);
+        String title = "New " + singular(area);
+        return new EditorialViews.EditPage(chrome(title, request), area, label(area), null, title, null,
+                EditorialForms.inputs(fields, Map.of(), draft, assignable(area, fields, null)), messages, false, preview);
+    }
+
+    /** Publications the editor may assign, offered only when the category has assignments. */
+    private List<EditorialViews.Option> assignable(String area, List<EditorialCatalog.Field> fields, UUID record) {
+        boolean assigned = fields.stream().anyMatch(field -> "publications".equals(field.key()) && field.mutable());
+        if (!assigned) {
+            return List.of();
+        }
+        return catalog.choices(area, new EditorialCatalog.ChoiceQuery(EditorialCatalog.Purpose.ASSIGNMENT, record, null,
+                null, 0, CHOICES)).items().stream()
+                .map(choice -> new EditorialViews.Option(choice.markupKey(), choice.name() + " (" + choice.markupKey() + ")",
+                        false)).toList();
+    }
+
+    private String failure(EditorialCatalogException failure, Model model, HttpServletRequest request,
+                           HttpServletResponse response) {
+        if (failure.reason() != EditorialCatalogException.Reason.DENIED) {
+            return notFound(model, request, response);
+        }
+        response.setStatus(HttpStatus.FORBIDDEN.value());
+        model.addAttribute(MODEL, chrome("Not allowed", request));
+        return DENIED;
     }
 
     private String notFound(Model model, HttpServletRequest request, HttpServletResponse response) {
@@ -180,6 +273,11 @@ public class EditorialCatalogController {
     private EditorialViews.Chrome chrome(String title, HttpServletRequest request) {
         return new EditorialViews.Chrome(title + " · Torg Codex Administration", CsrfViewModel.fromRequest(request),
                 notifications.buildAdminToastRegion(request));
+    }
+
+    private static List<EditorialViews.Option> areas(String current) {
+        return Arrays.stream(CatalogArea.values()).map(area -> new EditorialViews.Option(BASE + area.slug(),
+                area.displayName(), area.slug().equals(current))).toList();
     }
 
     private static List<String> problems(EditorialCatalogException failure) {
@@ -199,5 +297,9 @@ public class EditorialCatalogController {
     private static String label(String area) {
         return CatalogArea.fromPathSegment(area).map(CatalogArea::displayName)
                 .orElse(area.toUpperCase(Locale.ROOT));
+    }
+
+    private static String singular(String area) {
+        return CatalogArea.fromPathSegment(area).map(CatalogArea::singularName).orElse("entry");
     }
 }

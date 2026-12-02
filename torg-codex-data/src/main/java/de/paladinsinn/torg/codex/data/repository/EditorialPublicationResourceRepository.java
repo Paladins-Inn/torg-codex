@@ -14,6 +14,19 @@ public interface EditorialPublicationResourceRepository extends JpaRepository<Ed
         String getResourceId();
     }
 
+    /** A committed publication without resource mapping. */
+    interface Publication {
+        UUID getId();
+
+        String getCodexId();
+    }
+
+    @Query("""
+            select p.id as id, p.codexId as codexId from Publication p
+            where not exists (select r from EditorialPublicationResource r where r.publication = p)
+            """)
+    List<Publication> unregistered();
+
     @Query("""
             select r.publication.codexId as codexId, r.resourceId as resourceId
             from EditorialPublicationResource r where r.publication.codexId in :ids

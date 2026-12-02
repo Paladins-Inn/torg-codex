@@ -92,16 +92,16 @@ class CatalogBrowseServiceTest {
         };
 
         Cosm aysle = new Cosm(UUID.randomUUID(), "aysle", "Aysle", ClearanceLevel.ALPHA, Set.of("core-rulebook"), Map.of(), "", "");
-        Race elf = new Race(UUID.randomUUID(), "Elf", ClearanceLevel.ALPHA, Set.of("core-rulebook"), true, Map.of(), "", "", "");
-        PerkGroup prowess = new PerkGroup(UUID.randomUUID(), "Prowess", ClearanceLevel.ALPHA, Set.of("core-rulebook"), "", "");
-        PerkGroup racial = new PerkGroup(UUID.randomUUID(), "Racial", ClearanceLevel.ALPHA, Set.of("core-rulebook"), "", "");
+        Race elf = new Race(UUID.randomUUID(), "Elf", ClearanceLevel.ALPHA, Set.of("core-rulebook"), true, Map.of(), "", "", "", null);
+        PerkGroup prowess = new PerkGroup(UUID.randomUUID(), "Prowess", ClearanceLevel.ALPHA, Set.of("core-rulebook"), "", "", null);
+        PerkGroup racial = new PerkGroup(UUID.randomUUID(), "Racial", ClearanceLevel.ALPHA, Set.of("core-rulebook"), "", "", null);
 
         Perk acePilot = new Perk(UUID.randomUUID(), "Ace Pilot", ClearanceLevel.BETA, Set.of("core-rulebook"),
-                false, Set.of("aysle"), "prowess", "Air vehicles", "txt");
+                false, Set.of("aysle"), "prowess", "Air vehicles", "txt", null);
         Perk elfSight = new Perk(UUID.randomUUID(), "Elf Sight", ClearanceLevel.ALPHA, Set.of("core-rulebook"),
-                false, Set.of("aysle"), "racial", "Elf", "txt");
+                false, Set.of("aysle"), "racial", "Elf", "txt", null);
         Perk lockedPerk = new Perk(UUID.randomUUID(), "Aysle Secret", ClearanceLevel.ALPHA, Set.of("sourcebook-aysle"),
-                false, Set.of("aysle"), "prowess", "", "txt");
+                false, Set.of("aysle"), "prowess", "", "txt", null);
         Publication aysleBook = new Publication(UUID.randomUUID(), "sourcebook-aysle", "Aysle Sourcebook", 295843, null, Set.of(295843));
 
         CatalogAccessPolicy policy = new CatalogAccessPolicy();
@@ -151,9 +151,9 @@ class CatalogBrowseServiceTest {
     @Test
     void groupDetailListsOnlyAccessibleMembersSortedByNameWithCanonicalLinks() {
         PerkGroup group = new PerkGroup(UUID.randomUUID(), "Prowess", ClearanceLevel.ALPHA,
-                Set.of("core-rulebook"), "", "");
+                Set.of("core-rulebook"), "", "", null);
         PerkGroup empty = new PerkGroup(UUID.randomUUID(), "Empty", ClearanceLevel.ALPHA,
-                Set.of("core-rulebook"), "", "");
+                Set.of("core-rulebook"), "", "", null);
         Perk zeta = perk("Zeta", Set.of("core-rulebook"), "prowess");
         Perk alpha = perk("Alpha", Set.of("core-rulebook"), " Prowess ");
         Perk unrelated = perk("Alpha", Set.of("core-rulebook"), "racial");
@@ -215,7 +215,7 @@ class CatalogBrowseServiceTest {
         Publication paidA = new Publication(UUID.randomUUID(), "pct-paid-a", "Paid A", 1001, null, Set.of(1001));
         Publication paidB = new Publication(UUID.randomUUID(), "pct-paid-b", "Paid B", 1002, null, Set.of(1002));
         Publication noKey = new Publication(UUID.randomUUID(), "   ", "No Key Pub", 0, null, Set.of());
-        Article article = new Article(UUID.randomUUID(), "Rules FAQ", ClearanceLevel.ALPHA, "text");
+        Article article = new Article(UUID.randomUUID(), "Rules FAQ", ClearanceLevel.ALPHA, "text", null);
 
         UUID duplicateSpellId = UUID.randomUUID();
         Spell paidAOnly = spell(UUID.randomUUID(), "Paid A Only", Set.of("pct-paid-a"));
@@ -299,17 +299,17 @@ class CatalogBrowseServiceTest {
         Publication paidA = new Publication(UUID.randomUUID(), "pct-paid-a", "Paid A", 1001, null, Set.of(1001));
         Publication paidB = new Publication(UUID.randomUUID(), "pct-paid-b", "Paid B", 1002, null, Set.of(1002));
         Cosm aysle = new Cosm(UUID.randomUUID(), "aysle", "Aysle", ClearanceLevel.ALPHA, Set.of("core-rulebook"), Map.of(), "", "");
-        PerkGroup prowess = new PerkGroup(UUID.randomUUID(), "Prowess", ClearanceLevel.ALPHA, Set.of("core-rulebook"), "", "");
+        PerkGroup prowess = new PerkGroup(UUID.randomUUID(), "Prowess", ClearanceLevel.ALPHA, Set.of("core-rulebook"), "", "", null);
 
         UUID sharedPerkId = UUID.randomUUID();
         Perk paidAPerk1 = new Perk(UUID.randomUUID(), "Paid A Zeta", ClearanceLevel.ALPHA, Set.of("pct-paid-a"),
-                false, Set.of("aysle"), "prowess", "", "");
+                false, Set.of("aysle"), "prowess", "", "", null);
         Perk paidAPerk2 = new Perk(sharedPerkId, "Shared Alpha", ClearanceLevel.BETA, Set.of("pct-paid-a", "pct-paid-b"),
-                false, Set.of("aysle"), "prowess", "", "");
+                false, Set.of("aysle"), "prowess", "", "", null);
         Perk paidAPerk2Dup = new Perk(sharedPerkId, "Shared Alpha", ClearanceLevel.BETA, Set.of("pct-paid-a", "pct-paid-b"),
-                false, Set.of("aysle"), "prowess", "", "");
+                false, Set.of("aysle"), "prowess", "", "", null);
         Perk corePerk = new Perk(UUID.randomUUID(), "Core Perk", ClearanceLevel.ALPHA, Set.of("core-rulebook"),
-                false, Set.of("aysle"), "prowess", "", "");
+                false, Set.of("aysle"), "prowess", "", "", null);
 
         AtomicReference<OwnedProducts> callerRef = new AtomicReference<>(OwnedProducts.of(Set.of("pct-paid-a")));
         AtomicInteger pubFindAllCalls = new AtomicInteger();
@@ -403,7 +403,7 @@ class CatalogBrowseServiceTest {
     }
 
     private static Spell spell(final UUID id, final String name, final Set<String> products) {
-        return new Spell(id, name, ClearanceLevel.ALPHA, products, "", Map.of(), "", null, "", "", "");
+        return new Spell(id, name, ClearanceLevel.ALPHA, products, "", Map.of(), "", null, "", "", "", null);
     }
 
     private static <T extends CatalogEntry> CatalogPersistencePort<T> countingPort(
@@ -429,7 +429,7 @@ class CatalogBrowseServiceTest {
     }
 
     private static Perk perk(final String name, final Set<String> products, final String group) {
-        return new Perk(UUID.randomUUID(), name, ClearanceLevel.ALPHA, products, false, Set.of(), group, "", "");
+        return new Perk(UUID.randomUUID(), name, ClearanceLevel.ALPHA, products, false, Set.of(), group, "", "", null);
     }
 
     private static <T extends CatalogEntry> CatalogPersistencePort<T> port(final List<T> items) {

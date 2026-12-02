@@ -27,7 +27,8 @@ head = @`
                     </ul>
                 @endif
                 @if("danger".equals(message.level()))
-                    <div class="mt-2"><a class="alert-link" href="${page.path()}">Load the saved version</a>
+                    <div class="mt-2"><a class="alert-link" href="${page.discardPath()}">${page.creating()
+                            ? "Start over" : "Load the saved version"}</a>
                         (unsaved changes on this page are discarded).</div>
                 @endif
             </div>
@@ -39,7 +40,9 @@ head = @`
                 @if(page.chrome().csrf() != null)
                     <input type="hidden" name="${page.chrome().csrf().parameterName()}" value="${page.chrome().csrf().token()}">
                 @endif
-                <input type="hidden" name="revision" value="${page.revision()}">
+                @if(!page.creating())
+                    <input type="hidden" name="revision" value="${page.revision()}">
+                @endif
                 @for(var input : page.inputs())
                     @if("readonly".equals(input.kind()))
                         <div class="mb-3">
@@ -59,20 +62,64 @@ head = @`
                             </select>
                         </div>
                     @elseif("rows".equals(input.kind()))
-                        <fieldset class="mb-3">
+                        <fieldset class="mb-3" id="${input.id()}">
                             <legend class="form-label fs-6">${input.label()}</legend>
                             <input type="hidden" name="${input.name()}" value="">
                             @for(var row : input.rows())
                                 <div class="row g-2 mb-2">
-                                    <div class="col-8"><input class="form-control" name="${input.name()}.skill" value="${row.skill()}" aria-label="Skill"></div>
-                                    <div class="col-4"><input class="form-control" name="${input.name()}.value" value="${row.value()}" inputmode="numeric" aria-label="Value"></div>
+                                    @for(int i = 0; i < input.columns().size(); i++)
+                                        <div class="col"><input class="form-control" name="${input.name()}.${input.columns().get(i).key()}"
+                                                                value="${row.cells().get(i)}" aria-label="${input.columns().get(i).label()}"
+                                                                inputmode="${input.columns().get(i).numeric() ? "numeric" : null}"></div>
+                                    @endfor
                                 </div>
                             @endfor
                             <div class="row g-2 mb-2">
-                                <div class="col-8"><input class="form-control" name="${input.name()}.skill" value="" placeholder="Add skill" aria-label="New skill"></div>
-                                <div class="col-4"><input class="form-control" name="${input.name()}.value" value="" inputmode="numeric" aria-label="New value"></div>
+                                @for(var column : input.columns())
+                                    <div class="col"><input class="form-control" name="${input.name()}.${column.key()}" value=""
+                                                            placeholder="Add ${column.label().toLowerCase()}" aria-label="New ${column.label().toLowerCase()}"
+                                                            inputmode="${column.numeric() ? "numeric" : null}"></div>
+                                @endfor
                             </div>
                         </fieldset>
+                    @elseif("list".equals(input.kind()))
+                        <fieldset class="mb-3" id="${input.id()}">
+                            <legend class="form-label fs-6">${input.label()}</legend>
+                            <input type="hidden" name="${input.name()}" value="">
+                            @for(var item : input.values())
+                                <input class="form-control mb-2" name="${input.name()}" value="${item}" aria-label="${input.label()}">
+                            @endfor
+                            <input class="form-control mb-2" name="${input.name()}" value="" placeholder="Add value"
+                                   aria-label="New ${input.label().toLowerCase()}">
+                        </fieldset>
+                    @elseif("options".equals(input.kind()))
+                        <fieldset class="mb-3" id="${input.id()}">
+                            <legend class="form-label fs-6">${input.label()}</legend>
+                            <input type="hidden" name="${input.name()}" value="">
+                            @if(input.options().isEmpty())
+                                <p class="form-text">No publication can be assigned with your editorial permissions.</p>
+                            @endif
+                            @for(var option : input.options())
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="${input.name()}" value="${option.value()}"
+                                           id="${input.id()}-${option.value()}" checked="${option.checked()}">
+                                    <label class="form-check-label" for="${input.id()}-${option.value()}">${option.label()}</label>
+                                </div>
+                            @endfor
+                        </fieldset>
+                    @elseif("boolean".equals(input.kind()))
+                        <div class="mb-3 form-check">
+                            <input type="hidden" name="${input.name()}" value="false">
+                            <input class="form-check-input" type="checkbox" id="${input.id()}" name="${input.name()}" value="true"
+                                   checked="${"true".equals(input.value())}">
+                            <label class="form-check-label" for="${input.id()}">${input.label()}</label>
+                        </div>
+                    @elseif("integer".equals(input.kind()))
+                        <div class="mb-3">
+                            <label class="form-label" for="${input.id()}">${input.label()}</label>
+                            <input class="form-control" id="${input.id()}" name="${input.name()}" value="${input.value()}"
+                                   inputmode="numeric">
+                        </div>
                     @else
                         <div class="mb-3">
                             <label class="form-label" for="${input.id()}">${input.label()}</label>
@@ -82,14 +129,14 @@ head = @`
                 @endfor
                 <div class="d-flex flex-wrap gap-2">
                     <button id="editorial-save" class="btn btn-primary" type="submit">
-                        <i class="bi bi-save me-1"></i>Save
+                        <i class="bi bi-save me-1"></i>${page.creating() ? "Create" : "Save"}
                     </button>
                     <button id="editorial-preview-button" class="btn btn-outline-info" type="submit"
-                            formaction="${page.path()}/preview" hx-post="${page.path()}/preview"
+                            formaction="${page.previewPath()}" hx-post="${page.previewPath()}"
                             hx-target="#editorial-preview" hx-swap="innerHTML" hx-sync="closest form:replace">
                         <i class="bi bi-eye me-1"></i>Preview
                     </button>
-                    <a id="editorial-discard" class="btn btn-outline-secondary" href="${page.path()}" data-editorial-discard>
+                    <a id="editorial-discard" class="btn btn-outline-secondary" href="${page.discardPath()}" data-editorial-discard>
                         Discard changes
                     </a>
                 </div>

@@ -256,11 +256,11 @@ class RestrictedCatalogQueryServiceTest {
 
     private static SpellList spellList(String name, Set<String> products, UUID... spells) {
         return new SpellList(UUID.randomUUID(), name, null, products, Set.of(), Set.of(), new ArrayList<>(List.of(spells)),
-                "text", null, null);
+                "text", null, null, null);
     }
 
     private static Spell spell(String name, Set<String> products) {
-        return new Spell(UUID.randomUUID(), name, null, products, null, null, null, null, null, null, "text");
+        return new Spell(UUID.randomUUID(), name, null, products, null, null, null, null, null, null, "text", null);
     }
 
     record Report(EntityType area, UUID id, String name) {

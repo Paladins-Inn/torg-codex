@@ -16,8 +16,8 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Resolves the targets of newly authored Codex markup with the reader's canonical slug rules, reading only
- * identities and names.
+ * Resolves the targets of newly authored Codex markup and of editorial references with the reader's canonical
+ * slug rules, including persisted stable slug seeds, reading only identities, seeds and names.
  */
 @Repository
 @RequiredArgsConstructor
@@ -40,19 +40,33 @@ public class JpaEditorialReferenceAdapter implements EditorialReferenceLookup {
         if (identifiers.isEmpty()) {
             return Set.of();
         }
-        String entity = switch (CatalogArea.fromEntityType(type)) {
-            case PERK_GROUP -> "PerkGroup";
-            case SPELL_LIST -> "SpellList";
-            case MIRACLE_LIST -> "MiracleList";
-            case POWER_LIST -> "PowerList";
-            default -> type.name().charAt(0) + type.name().substring(1).toLowerCase(java.util.Locale.ROOT);
-        };
-        String base = type == EntityType.COSM ? "e.slug" : "e.name";
+        String entity = entity(CatalogArea.fromEntityType(type));
+        String base = type == EntityType.COSM ? "e.slug" : "COALESCE(e.slugSeed, e.name)";
         List<Object[]> rows = entities.createQuery("SELECT e.id, " + base + " FROM " + entity + " e", Object[].class)
                 .getResultList();
         Set<String> known = new HashSet<>(CatalogSlugs.resolveCanonicalSlugs(rows, row -> (UUID) row[0],
                 row -> (String) row[1]).values());
         rows.forEach(row -> known.add(row[0].toString()));
         return identifiers.stream().filter(known::contains).collect(Collectors.toUnmodifiableSet());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<UUID> existing(CatalogArea area, Set<UUID> ids) {
+        if (ids.isEmpty()) {
+            return Set.of();
+        }
+        return Set.copyOf(entities.createQuery("SELECT e.id FROM " + entity(area) + " e WHERE e.id IN :ids", UUID.class)
+                .setParameter("ids", ids).getResultList());
+    }
+
+    private static String entity(CatalogArea area) {
+        return switch (area) {
+            case PERK_GROUP -> "PerkGroup";
+            case SPELL_LIST -> "SpellList";
+            case MIRACLE_LIST -> "MiracleList";
+            case POWER_LIST -> "PowerList";
+            default -> area.name().charAt(0) + area.name().substring(1).toLowerCase(java.util.Locale.ROOT);
+        };
     }
 }

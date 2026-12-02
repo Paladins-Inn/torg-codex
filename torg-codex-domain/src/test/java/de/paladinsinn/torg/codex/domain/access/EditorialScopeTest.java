@@ -124,8 +124,8 @@ class EditorialScopeTest {
     @Test
     void publicationsScopeToThemselvesAndPublicReaderDataIsNotPublicEditorialData() {
         var pub = new Publication(ID, "b", "Publication", 42, null, Set.of());
-        var article = new Article(ID, "Article", null, "text");
-        var tag = new Tag(ID, "Tag", null, null);
+        var article = new Article(ID, "Article", null, "text", null);
+        var tag = new Tag(ID, "Tag", null, null, null);
         assertThat(A.allows(pub)).isFalse();
         assertThat(AB.allows(pub)).isTrue();
         assertThat(AB.allows(article)).isFalse();
@@ -139,6 +139,6 @@ class EditorialScopeTest {
     }
 
     private static Spell spell(Set<String> products, DifficultyNumber dn, String text) {
-        return new Spell(ID, "Spell", null, products, null, null, null, dn, null, null, text);
+        return new Spell(ID, "Spell", null, products, null, null, null, dn, null, null, text, null);
     }
 }
