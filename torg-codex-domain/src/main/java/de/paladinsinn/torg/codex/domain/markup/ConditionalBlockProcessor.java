@@ -26,7 +26,9 @@
 package de.paladinsinn.torg.codex.domain.markup;
 
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -60,6 +62,22 @@ public class ConditionalBlockProcessor {
             }
         }
         return inside ? Optional.empty() : Optional.of(Set.copyOf(products));
+    }
+
+    /**
+     * Lists every condition construct of uncensored source in order, including malformed and stray tags, so
+     * that editorial validation can tell untouched legacy constructs from new or changed ones.
+     *
+     * @param text the uncensored source; may be {@code null}
+     * @return the condition tags in source order
+     */
+    public static List<String> constructs(String text) {
+        List<String> found = new ArrayList<>();
+        Matcher tokens = TOKEN.matcher(text == null ? "" : text);
+        while (tokens.find()) {
+            found.add(tokens.group());
+        }
+        return List.copyOf(found);
     }
 
     /**

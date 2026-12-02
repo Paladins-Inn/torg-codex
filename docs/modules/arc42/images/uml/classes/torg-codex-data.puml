@@ -188,6 +188,16 @@ interface EditorialPublicationResourceRepository {
 }
 
 
+interface EditorialSpellMapper {
+	{method}  {abstract} +update ( source : Spell , target : Spell ) : void
+}
+
+
+class EditorialSpellMapperImpl {
+	{method} +update ( source : Spell , target : Spell ) : void
+}
+
+
 annotation EnableTorgData
 
 class EncodedListTokenizer {
@@ -263,6 +273,23 @@ class JpaCosmPersistenceAdapter {
 }
 
 
+class JpaEditorialAuditAdapter {
+	{field} -clock : Clock
+	{method} +append ( actor : UUID , targetCategory : String , target : UUID , action : String , resultingRevision : long ) : void
+}
+
+
+class JpaEditorialCatalogWriter {
+	{field} {static} -ENTITIES : Map
+	{field} {static} -UPDATE_ACTION : String
+	{field} -entities : EntityManager
+	{method}  {static} -entities () : Map
+	{method}  {static} -entity ( area : CatalogArea ) : String
+	{method} +revision ( area : CatalogArea , id : UUID ) : OptionalLong
+	{method} +update ( area : CatalogArea , proposed : CatalogEntry , expectedRevision : long , actor : UUID ) : long
+}
+
+
 class JpaEditorialIdentityAdapter {
 	{field} {static} -MAX_ATTEMPTS : int
 	{method} -create ( issuer : String , subject : String , preferredUsername : String ) : EditorialIdentity
@@ -275,6 +302,13 @@ class JpaEditorialIdentityAdapter {
 class JpaEditorialPublicationResourceAdapter {
 	{method} +register ( publicationId : UUID , resourceId : String ) : void
 	{method} +registered ( codexIds : Set ) : Map
+}
+
+
+class JpaEditorialReferenceAdapter {
+	{field} -entities : EntityManager
+	{method} +knownPublications ( codexIds : Set ) : Set
+	{method} +resolvableReferences ( type : EntityType , identifiers : Set ) : Set
 }
 
 
@@ -861,6 +895,7 @@ class TorgDataConfiguration {
 
 abstract class TorgEntity {
 	{field} +censor : Censor
+	{field} -editorialRevision : long
 	{field} +id : UUID
 	{field} +name : String
 	{method} #render ( rawText : String ) : String
@@ -950,6 +985,8 @@ CosmEntityMapperImpl -->  ValueObjectMapper : valueObjectMapper
 CosmEntityMapperImpl ..|>  CosmEntityMapper
 DatabaseChangeLog -->  DatabaseChangeLogId : changeLogId
 EditorialPublicationResource -->  Publication :  @OneToOne\npublication
+EditorialSpellMapperImpl -->  ValueObjectMapper : valueObjectMapper
+EditorialSpellMapperImpl ..|>  EditorialSpellMapper
 Item --|>  TorgEntity
 ItemEntityMapperImpl -->  ValueObjectMapper : valueObjectMapper
 ItemEntityMapperImpl ..|>  ItemEntityMapper
@@ -960,6 +997,10 @@ JpaCatalogReferenceAdapter *--  CosmRepository : cosmRepository
 JpaCatalogReferenceAdapter *--  PublicationRepository : publicationRepository
 JpaCosmPersistenceAdapter *--  CosmEntityMapper : mapper
 JpaCosmPersistenceAdapter *--  CosmRepository : repository
+JpaEditorialAuditAdapter *--  EditorialAuditRepository : audits
+JpaEditorialCatalogWriter *--  EditorialSpellMapper : spellMapper
+JpaEditorialCatalogWriter *--  JpaEditorialAuditAdapter : audit
+JpaEditorialCatalogWriter *--  SpellRepository : spells
 JpaEditorialIdentityAdapter *--  EditorialIdentityRepository : identities
 JpaEditorialPublicationResourceAdapter *--  EditorialPublicationResourceRepository : resources
 JpaEditorialPublicationResourceAdapter *--  PublicationRepository : publications

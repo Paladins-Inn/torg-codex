@@ -56,6 +56,7 @@ import static jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED;
 @lombok.RequiredArgsConstructor
 public class EditorialSecurityConfig {
     private static final String START = "/admin/oauth2/authorization/editorial";
+    private static final String API_MEDIA_TYPE = "application/vnd.1.3.6.1.4.1.33132.1.v1+json";
     private static final int API_CHAIN_ORDER = -2;
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
@@ -82,8 +83,8 @@ public class EditorialSecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(AbstractHttpConfigurer::disable).requestCache(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
-                .exceptionHandling(e -> e.authenticationEntryPoint((req, res, ex) -> res.setStatus(SC_UNAUTHORIZED))
-                        .accessDeniedHandler((req, res, ex) -> res.setStatus(SC_FORBIDDEN)));
+                .exceptionHandling(e -> e.authenticationEntryPoint((req, res, ex) -> problem(res, SC_UNAUTHORIZED))
+                        .accessDeniedHandler((req, res, ex) -> problem(res, SC_FORBIDDEN)));
         if (!provider.configured()) {
             return disabled(http, SC_UNAUTHORIZED);
         }
@@ -101,14 +102,14 @@ public class EditorialSecurityConfig {
                                     var op = "GET".equals(req.getMethod()) || "HEAD".equals(req.getMethod()) ? Operation.READ : Operation.WRITE;
                                     var ticket = permissions.ticket(eligible, op);
                                     res.setHeader("WWW-Authenticate", "UMA as_uri=\"" + provider.issuer() + "\", ticket=\"" + ticket + "\"");
-                                    res.setStatus(SC_UNAUTHORIZED);
+                                    problem(res, SC_UNAUTHORIZED);
                                     return;
                                 }
                             } catch (AccessDeniedException denied) {
-                                res.setStatus(SC_FORBIDDEN);
+                                problem(res, SC_FORBIDDEN);
                                 return;
                             } catch (RuntimeException unavailable) {
-                                res.setStatus(SC_SERVICE_UNAVAILABLE);
+                                problem(res, SC_SERVICE_UNAVAILABLE);
                                 return;
                             }
                         }
@@ -216,6 +217,19 @@ public class EditorialSecurityConfig {
         } catch (JwtException | NullPointerException ex) {
             throw new OAuth2AuthenticationException("invalid_token");
         }
+    }
+
+    /** Writes a machine-readable outcome of the admin API without protected details or redirects. */
+    private static void problem(HttpServletResponse res, int status) throws IOException {
+        String code = switch (status) {
+            case SC_UNAUTHORIZED -> "unauthorized";
+            case SC_FORBIDDEN -> "denied";
+            default -> "unavailable";
+        };
+        res.setStatus(status);
+        res.setHeader("Cache-Control", "private, no-store");
+        res.setContentType(API_MEDIA_TYPE);
+        res.getWriter().write("{\"code\":\"" + code + "\",\"message\":\"Editorial access was not granted.\"}");
     }
 
     private static SecurityFilterChain disabled(HttpSecurity http, int status) {

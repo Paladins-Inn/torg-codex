@@ -27,6 +27,7 @@ package de.paladinsinn.torg.codex.data.model;
 
 import de.paladinsinn.torg.codex.domain.markup.Censor;
 import jakarta.persistence.*;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -54,6 +55,14 @@ public abstract class TorgEntity {
 
     /** Human-readable name of the entity. */
     private String name;
+
+    /**
+     * Editorial aggregate revision. It is only advanced by the editorial writer's compare-and-advance update
+     * and never written by entity updates, so other writers cannot move it backwards.
+     */
+    @Column(name = "editorial_revision", insertable = false, updatable = false)
+    @Setter(AccessLevel.NONE)
+    private long editorialRevision;
 
     /**
      * Access clearance level for product-gating.

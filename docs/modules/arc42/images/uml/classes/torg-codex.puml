@@ -652,6 +652,27 @@ class Censor {
 }
 
 
+class Change {
+	{field} -values : Map
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +relationships () : Map
+	{method} +toString () : String
+	{method} +values () : Map
+}
+
+
+class Chrome {
+	{field} -title : String
+	{method} +csrf () : CsrfViewModel
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +title () : String
+	{method} +toString () : String
+	{method} +toasts () : ToastRegionViewModel
+}
+
+
 class Classification {
 	{field} -fallbackCompletionRoute : String
 	{field} -startRoute : String
@@ -843,6 +864,7 @@ class ConditionalBlockProcessor {
 	{field} {static} -IF_BLOCK : Pattern
 	{field} {static} -OPEN : String
 	{field} {static} -TOKEN : Pattern
+	{method}  {static} +constructs ( text : String ) : List
 	{method}  {static} +dependencies ( text : String ) : Optional
 	{method} +process ( text : String , ownedProducts : Set ) : String
 }
@@ -1116,8 +1138,42 @@ class DomainModelValidator {
 }
 
 
+class Draft {
+	{field} -record : UUID
+	{method} +change () : Change
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +record () : UUID
+	{method} +toString () : String
+}
+
+
 interface DriveThruRpgProductPort {
 	{method}  {abstract} +findProduct ( productId : String ) : Optional
+}
+
+
+class EditPage {
+	{field} -area : String
+	{field} -areaLabel : String
+	{field} -id : UUID
+	{field} -name : String
+	{field} -revision : String
+	{field} -saved : boolean
+	{method} +area () : String
+	{method} +areaLabel () : String
+	{method} +chrome () : Chrome
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +id () : UUID
+	{method} +inputs () : List
+	{method} +messages () : List
+	{method} +name () : String
+	{method} +path () : String
+	{method} +preview () : Preview
+	{method} +revision () : String
+	{method} +saved () : boolean
+	{method} +toString () : String
 }
 
 
@@ -1125,6 +1181,55 @@ interface EditorialAccountLifecyclePort {
 	{method}  {abstract} +close ( account : UUID , now : Instant ) : int
 	{method}  {abstract} +purge ( now : Instant ) : int
 	{method}  {abstract} +setHold ( account : UUID , held : boolean ) : int
+}
+
+
+interface EditorialActorPort {
+	{method}  {abstract} +currentEditor () : Optional
+}
+
+
+class EditorialApiErrors {
+	{method} ~editorial ( failure : EditorialCatalogException ) : ResponseEntity
+	{method} ~mismatch ( failure : MethodArgumentTypeMismatchException ) : ResponseEntity
+	{method} ~missingRevision () : ResponseEntity
+	{method}  {static} ~problem ( status : HttpStatus , code : String , message : String , issues : List ) : ResponseEntity
+	{method} ~unreadable () : ResponseEntity
+}
+
+
+interface EditorialApiMapper {
+	{field} {static} +CHANGE : String
+	{field} {static} +RECORD : String
+	{field} {static} +RELATIONSHIPS : String
+	{field} {static} +VALUES : String
+	{method} +change ( body : Map ) : Change
+	{method}  {static} -change ( body : Map , prefix : String , issues : List ) : Change
+	{method}  {static} -delta ( field : String , delta : Object , issues : List ) : RelationDelta
+	{method} +draft ( body : Map ) : Draft
+	{method}  {static} -ids ( field : String , values : Object , issues : List ) : Set
+	{method} +kind ( kind : Kind ) : String
+	{method}  {static} -strings ( map : Map ) : Map
+	{method}  {abstract} +toDto ( field : Field ) : Field
+	{method}  {abstract} +toDto ( issue : Issue ) : Issue
+	{method}  {abstract} +toDto ( page : Page ) : Results
+	{method}  {abstract} +toDto ( record : Record ) : Record
+	{method}  {abstract} +toDto ( summary : Summary ) : Result
+	{method}  {abstract} +toFieldDtos ( fields : List ) : List
+	{method}  {abstract} +toIssueDtos ( issues : List ) : List
+	{method}  {static} -unknown ( body : Map , allowed : Set , prefix : String , issues : List ) : void
+}
+
+
+class EditorialApiMapperImpl {
+	{method} #summaryListToResultList ( list : List ) : List
+	{method} +toDto ( field : Field ) : Field
+	{method} +toDto ( issue : Issue ) : Issue
+	{method} +toDto ( page : Page ) : Results
+	{method} +toDto ( record : Record ) : Record
+	{method} +toDto ( summary : Summary ) : Result
+	{method} +toFieldDtos ( fields : List ) : List
+	{method} +toIssueDtos ( issues : List ) : List
 }
 
 
@@ -1145,11 +1250,125 @@ interface EditorialAuditRepository {
 }
 
 
+interface EditorialCatalog {
+	{field} {static} +DEFAULT_PAGE_SIZE : int
+	{field} {static} +MAX_PAGE_SIZE : int
+	{method}  {abstract} +fields ( area : String , record : UUID ) : List
+	{method}  {abstract} +read ( area : String , id : UUID ) : Record
+	{method}  {abstract} +search ( area : String , query : String , offset : int , limit : int ) : Page
+	{method}  {abstract} +update ( area : String , id : UUID , expectedRevision : long , change : Change ) : Record
+	{method}  {abstract} +validate ( area : String , record : UUID , change : Change ) : void
+}
+
+
+class EditorialCatalogApiController {
+	{field} {static} +MEDIA_TYPE : String
+	{field} {static} -NO_STORE : CacheControl
+	{field} {static} -STRONG_ETAG : Pattern
+	{method} +draft ( area : String , body : Map ) : ResponseEntity
+	{method} +fields ( area : String , record : UUID ) : ResponseEntity
+	{method} +read ( area : String , id : UUID ) : ResponseEntity
+	{method} -record ( record : Record ) : ResponseEntity
+	{method} +search ( area : String , query : String , offset : int , limit : int ) : ResponseEntity
+	{method} +update ( area : String , id : UUID , ifMatch : String , body : Map ) : ResponseEntity
+}
+
+
+class EditorialCatalogConfiguration {
+	{method} ~editorialCatalog ( spellCatalogQuery : RestrictedCatalogQuery , permissions : ObjectProvider , actors : ObjectProvider , writer : EditorialCatalogWritePort , references : EditorialReferenceLookup ) : EditorialCatalogService
+	{method} ~editorialPreview ( editorialCatalog : EditorialCatalogService , markupService : TorgMarkupService ) : EditorialDraftPreview
+}
+
+
+class EditorialCatalogController {
+	{field} {static} -BASE : String
+	{field} {static} -MODEL : String
+	{field} {static} -NOT_FOUND : String
+	{field} {static} -REVISION : Pattern
+	{method} -chrome ( title : String , request : HttpServletRequest ) : Chrome
+	{method} +edit ( area : String , id : UUID , saved : String , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
+	{method} +home () : String
+	{method}  {static} -label ( area : String ) : String
+	{method} +list ( area : String , query : String , offset : int , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
+	{method} -notFound ( model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
+	{method} -page ( record : Record , revision : String , draft : MultiValueMap , messages : List , saved : boolean , preview : Preview , request : HttpServletRequest ) : EditPage
+	{method} +preview ( area : String , id : UUID , form : MultiValueMap , htmx : String , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
+	{method}  {static} -problems ( failure : EditorialCatalogException ) : List
+	{method} -retry ( area : String , id : UUID , form : MultiValueMap , failure : EditorialCatalogException , exchange : Exchange ) : String
+	{method} +save ( area : String , id : UUID , form : MultiValueMap , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
+	{method}  {static} -status ( failure : EditorialCatalogException ) : HttpStatus
+}
+
+
+class EditorialCatalogException {
+	{method}  {static} +denied ( message : String ) : EditorialCatalogException
+	{method}  {static} +invalid ( issues : List ) : EditorialCatalogException
+	{method} +issues () : List
+	{method}  {static} +notFound () : EditorialCatalogException
+	{method} +reason () : Reason
+	{method}  {static} +stale () : EditorialCatalogException
+}
+
+
+class EditorialCatalogService {
+	{method} +fields ( area : String , record : UUID ) : List
+	{method} ~prepare ( area : String , id : UUID , change : Change ) : Draft
+	{method} +read ( area : String , id : UUID ) : Record
+	{method}  {static} -record ( spell : Spell , revision : long ) : Record
+	{method} +search ( area : String , query : String , offset : int , limit : int ) : Page
+	{method} -source ( id : UUID ) : Spell
+	{method}  {static} -supported ( area : String ) : void
+	{method} +update ( area : String , id : UUID , expectedRevision : long , change : Change ) : Record
+	{method} +validate ( area : String , record : UUID , change : Change ) : void
+}
+
+
+interface EditorialCatalogWritePort {
+	{method}  {abstract} +revision ( area : CatalogArea , id : UUID ) : OptionalLong
+	{method}  {abstract} +update ( area : CatalogArea , proposed : CatalogEntry , expectedRevision : long , actor : UUID ) : long
+}
+
+
 class EditorialDetail {
 	{method} +equals ( o : Object ) : boolean
 	{method} +hashCode () : int
 	{method} +source () : ProductBoundEntry
 	{method} +toString () : String
+}
+
+
+class EditorialDraftPreview {
+	{method} -plain ( sections : List , label : String , value : String , owned : Set ) : void
+	{method} +preview ( area : String , record : UUID , change : Change ) : Rendering
+	{method} -sections ( draft : Spell , owned : Set ) : List
+}
+
+
+class EditorialFields {
+	{field} {static} ~AXIOM : String
+	{field} {static} ~CASTING_TIME : String
+	{field} {static} ~CLEARANCE : String
+	{field} {static} ~DN : String
+	{field} {static} ~DURATION : String
+	{field} {static} ~LEVEL : String
+	{field} {static} ~NAME : String
+	{field} {static} ~PUBLICATIONS : String
+	{field} {static} ~RANGE : String
+	{field} {static} ~SKILL : String
+	{field} {static} ~SKILLS : String
+	{field} {static} ~TEXT : String
+	{field} {static} ~VALUE : String
+	{method}  {static} -clearance ( value : Object , saved : ClearanceLevel , issues : List ) : ClearanceLevel
+	{method}  {static} -dn ( value : Object , saved : DifficultyNumber , issues : List ) : DifficultyNumber
+	{method}  {static} -field ( key : String , label : String , kind : Kind , required : boolean , mutable : boolean ) : Field
+	{method}  {static} ~merge ( saved : Spell , change : Change , issues : List ) : Spell
+	{method}  {static} -normalized ( value : Object ) : Object
+	{method}  {static} -skills ( value : Object , saved : Map , issues : List ) : Map
+	{method}  {static} ~spell () : List
+	{method}  {static} -text ( key : String , value : Object , saved : String , issues : List ) : String
+	{method}  {static} ~texts ( spell : Spell ) : Map
+	{method}  {static} -unknown ( key : String ) : Issue
+	{method}  {static} ~values ( spell : Spell ) : Map
 }
 
 
@@ -1184,6 +1403,15 @@ class EditorialJobPersistence {
 }
 
 
+class EditorialMarkupValidator {
+	{field} {static} -CONDITION : Pattern
+	{method} -conditions ( field : String , before : String , after : String , issues : List ) : void
+	{method}  {static} -publications ( constructs : List ) : Set
+	{method} -references ( field : String , before : String , after : String , issues : List ) : void
+	{method} +validate ( saved : Map , proposed : Map ) : List
+}
+
+
 class EditorialPage {
 	{field} -nextOffset : Integer
 	{method} +equals ( o : Object ) : boolean
@@ -1196,6 +1424,11 @@ class EditorialPage {
 
 interface EditorialPermissionsPort {
 	{method}  {abstract} +current ( operation : Operation ) : Grants
+}
+
+
+interface EditorialPreview {
+	{method}  {abstract} +preview ( area : String , record : UUID , change : Change ) : Rendering
 }
 
 
@@ -1216,7 +1449,23 @@ interface EditorialPublicationResources {
 }
 
 
+interface EditorialReferenceLookup {
+	{method}  {abstract} +knownPublications ( codexIds : Set ) : Set
+	{method}  {abstract} +resolvableReferences ( type : EntityType , identifiers : Set ) : Set
+}
+
+
 class EditorialScope {
+}
+
+
+interface EditorialSpellMapper {
+	{method}  {abstract} +update ( source : Spell , target : Spell ) : void
+}
+
+
+class EditorialSpellMapperImpl {
+	{method} +update ( source : Spell , target : Spell ) : void
 }
 
 
@@ -1228,6 +1477,10 @@ class EditorialSummary {
 	{method} +id () : UUID
 	{method} +name () : String
 	{method} +toString () : String
+}
+
+
+class EditorialViews {
 }
 
 
@@ -1271,6 +1524,7 @@ class EntityDetailDto {
 class EntityReferenceProcessor {
 	{field} {static} -ENTITY_REF : Pattern
 	{method} +process ( text : String ) : String
+	{method}  {static} +references ( text : String ) : Set
 }
 
 
@@ -1346,6 +1600,29 @@ class FacetOption {
 	{method} +key () : String
 	{method} +label () : String
 	{method} +selected () : boolean
+	{method} +toString () : String
+}
+
+
+class Field {
+	{field} -choices : List
+	{field} -key : String
+	{field} -label : String
+	{field} -mutable : boolean
+	{field} -repeated : boolean
+	{field} -required : boolean
+	{field} -targetArea : String
+	{method} +children () : List
+	{method} +choices () : List
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +key () : String
+	{method} +kind () : Kind
+	{method} +label () : String
+	{method} +mutable () : boolean
+	{method} +repeated () : boolean
+	{method} +required () : boolean
+	{method} +targetArea () : String
 	{method} +toString () : String
 }
 
@@ -1476,6 +1753,19 @@ class GroupingFacetGroup {
 }
 
 
+class Hit {
+	{field} -id : UUID
+	{field} -name : String
+	{field} -path : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +id () : UUID
+	{method} +name () : String
+	{method} +path () : String
+	{method} +toString () : String
+}
+
+
 class HomeViewModel {
 	{field} -unlockedPercent : int
 	{method} +categories () : List
@@ -1504,9 +1794,42 @@ class InMemoryUserNotificationStoreAdapter {
 }
 
 
+class Input {
+	{field} -choices : List
+	{field} -id : String
+	{field} -kind : String
+	{field} -label : String
+	{field} -name : String
+	{field} -value : String
+	{method} +choices () : List
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +id () : String
+	{method} +kind () : String
+	{method} +label () : String
+	{method} +name () : String
+	{method} +rows () : List
+	{method} +toString () : String
+	{method} +value () : String
+}
+
+
 class Invalid {
 	{method} +equals ( o : Object ) : boolean
 	{method} +hashCode () : int
+	{method} +toString () : String
+}
+
+
+class Issue {
+	{field} -code : String
+	{field} -field : String
+	{field} -message : String
+	{method} +code () : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +field () : String
+	{method} +hashCode () : int
+	{method} +message () : String
 	{method} +toString () : String
 }
 
@@ -1688,6 +2011,22 @@ class JpaCosmPersistenceAdapter {
 }
 
 
+class JpaEditorialAuditAdapter {
+	{field} -clock : Clock
+	{method} +append ( actor : UUID , targetCategory : String , target : UUID , action : String , resultingRevision : long ) : void
+}
+
+
+class JpaEditorialCatalogWriter {
+	{field} {static} -UPDATE_ACTION : String
+	{field} -entities : EntityManager
+	{method}  {static} -entities () : Map
+	{method}  {static} -entity ( area : CatalogArea ) : String
+	{method} +revision ( area : CatalogArea , id : UUID ) : OptionalLong
+	{method} +update ( area : CatalogArea , proposed : CatalogEntry , expectedRevision : long , actor : UUID ) : long
+}
+
+
 class JpaEditorialIdentityAdapter {
 	{field} {static} -MAX_ATTEMPTS : int
 	{method} -create ( issuer : String , subject : String , preferredUsername : String ) : EditorialIdentity
@@ -1700,6 +2039,13 @@ class JpaEditorialIdentityAdapter {
 class JpaEditorialPublicationResourceAdapter {
 	{method} +register ( publicationId : UUID , resourceId : String ) : void
 	{method} +registered ( codexIds : Set ) : Map
+}
+
+
+class JpaEditorialReferenceAdapter {
+	{field} -entities : EntityManager
+	{method} +knownPublications ( codexIds : Set ) : Set
+	{method} +resolvableReferences ( type : EntityType , identifiers : Set ) : Set
 }
 
 
@@ -1811,6 +2157,18 @@ class JpaVehiclePersistenceAdapter {
 }
 
 
+enum Kind {
+	{field} +BOOLEAN
+	{field} +DECIMAL
+	{field} +ENUM
+	{field} +INTEGER
+	{field} +MARKDOWN
+	{field} +RECORD
+	{field} +REFERENCE
+	{field} +TEXT
+}
+
+
 class LinkedEntryRef {
 	{field} -canonicalSlug : String
 	{field} -id : UUID
@@ -1834,6 +2192,23 @@ class LinkedEntryViewModel {
 	{method} +hashCode () : int
 	{method} +name () : String
 	{method} +targetArea () : CatalogArea
+	{method} +toString () : String
+}
+
+
+class ListPage {
+	{field} -area : String
+	{field} -areaLabel : String
+	{field} -nextPath : String
+	{field} -query : String
+	{method} +area () : String
+	{method} +areaLabel () : String
+	{method} +chrome () : Chrome
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +hits () : List
+	{method} +nextPath () : String
+	{method} +query () : String
 	{method} +toString () : String
 }
 
@@ -1867,6 +2242,19 @@ class MarkupConfiguration {
 	{method} +markdownProcessor () : MarkdownProcessor
 	{method} +rawHtmlProcessor () : RawHtmlProcessor
 	{method} +torgMarkupService ( conditionalBlockProcessor : ConditionalBlockProcessor , entityReferenceProcessor : EntityReferenceProcessor , rawHtmlProcessor : RawHtmlProcessor , gameTokenProcessor : GameTokenProcessor , markdownProcessor : MarkdownProcessor ) : TorgMarkupService
+}
+
+
+class Message {
+	{field} -details : List
+	{field} -level : String
+	{field} -text : String
+	{method} +details () : List
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +level () : String
+	{method} +text () : String
+	{method} +toString () : String
 }
 
 
@@ -2112,6 +2500,10 @@ class MiracleSummaryDto {
 }
 
 
+class MissingRecordException {
+}
+
+
 class NavContextViewModel {
 	{field} -authStatusTag : String
 	{field} -signedIn : boolean
@@ -2262,6 +2654,16 @@ class OwnedProducts {
 	{method}  {static} ~normalize ( ids : Set ) : Set
 	{method}  {static} +of ( codexIds : Set ) : OwnedProducts
 	{method} +ownsAnyOf ( products : Set ) : boolean
+	{method} +toString () : String
+}
+
+
+class Page {
+	{field} -nextOffset : Integer
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +items () : List
+	{method} +nextOffset () : Integer
 	{method} +toString () : String
 }
 
@@ -2733,6 +3135,20 @@ class PowerSummaryDto {
 }
 
 
+class Preview {
+	{field} -problems : List
+	{field} -products : List
+	{field} -visibility : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +problems () : List
+	{method} +products () : List
+	{method} +sections () : List
+	{method} +toString () : String
+	{method} +visibility () : String
+}
+
+
 interface ProductBoundEntry {
 	{method} +catalogArea () : CatalogArea
 	{method} +clearance () : Optional
@@ -3162,6 +3578,37 @@ interface RawLookupResult {
 }
 
 
+enum Reason {
+	{field} +CONFLICT
+	{field} +DENIED
+	{field} +INVALID
+	{field} +NOT_FOUND
+	{field} +STALE
+}
+
+
+class Record {
+	{field} -revision : long
+	{field} -values : Map
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +revision () : long
+	{method} +summary () : Summary
+	{method} +toString () : String
+	{method} +values () : Map
+}
+
+
+class Reference {
+	{field} -identifier : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +identifier () : String
+	{method} +toString () : String
+	{method} +type () : EntityType
+}
+
+
 class ReferencedEntryResolver {
 	{method} -accessibleIds ( requested : Set , owned : OwnedProducts ) : Set
 	{method} +filter ( entries : List , owned : OwnedProducts ) : List
@@ -3175,6 +3622,21 @@ interface ReferencesEntries {
 }
 
 
+class RejectedWriteException {
+}
+
+
+class RelationDelta {
+	{field} -add : Set
+	{field} -remove : Set
+	{method} +add () : Set
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +remove () : Set
+	{method} +toString () : String
+}
+
+
 class RenderedProseSection {
 	{field} -title : String
 	{method} +content () : SanitizedHtml
@@ -3182,6 +3644,17 @@ class RenderedProseSection {
 	{method} +hashCode () : int
 	{method} +title () : String
 	{method} +toString () : String
+}
+
+
+class Rendering {
+	{field} -simulatedProducts : List
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +sections () : List
+	{method} +simulatedProducts () : List
+	{method} +toString () : String
+	{method} +visibility () : Visibility
 }
 
 
@@ -3281,12 +3754,49 @@ class RestrictedTeaser {
 }
 
 
+class Row {
+	{field} -skill : String
+	{field} -value : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +skill () : String
+	{method} +toString () : String
+	{method} +value () : String
+}
+
+
 class SanitizedHtml {
 	{field} -html : String
 	{method} +equals ( o : Object ) : boolean
 	{method} +hashCode () : int
 	{method} +html () : String
 	{method} +isEmpty () : boolean
+	{method} +toString () : String
+}
+
+
+class Section {
+	{field} -html : String
+	{field} -label : String
+	{field} -text : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +html () : String
+	{method} +label () : String
+	{method} +text () : String
+	{method} +toString () : String
+}
+
+
+class Section {
+	{field} -html : String
+	{field} -label : String
+	{field} -text : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +html () : String
+	{method} +label () : String
+	{method} +text () : String
 	{method} +toString () : String
 }
 
@@ -3696,6 +4206,23 @@ class SseNotificationBroadcaster {
 	{method} -removeRegistration ( channelId : String , registration : EmitterRegistration ) : void
 	{method} -renderToasts ( surface : NotificationSurface , toasts : List ) : String
 	{method} +subscribe ( channelId : String , surface : NotificationSurface ) : SseEmitter
+}
+
+
+class StaleRevisionException {
+}
+
+
+class Summary {
+	{field} -area : String
+	{field} -id : UUID
+	{field} -name : String
+	{method} +area () : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +id () : UUID
+	{method} +name () : String
+	{method} +toString () : String
 }
 
 
@@ -4174,6 +4701,7 @@ class TorgDataConfiguration {
 
 
 abstract class TorgEntity {
+	{field} -editorialRevision : long
 	{field} +id : UUID
 	{field} +name : String
 	{method} #render ( rawText : String ) : String
@@ -4542,6 +5070,13 @@ class VehicleWeaponDto {
 }
 
 
+enum Visibility {
+	{field} +HIDDEN
+	{field} +READABLE
+	{field} +TEASER
+}
+
+
 class WebCorsProperties {
 	{field} +allowedOrigins : List
 }
@@ -4647,6 +5182,9 @@ CatalogUsageObserver *--  CatalogUsageObserver : NO_OP
 CategoryCard *--  CatalogArea : area
 CategorySummary *--  CatalogArea : area
 Censor *--  TorgMarkupService : markupService
+Change "1" o-- "0..*"  RelationDelta : relationships
+Chrome *--  CsrfViewModel : csrf
+Chrome *--  ToastRegionViewModel : toasts
 Classification *--  RequestTier : tier
 CodexAuthController *--  CodexViewMapper : viewMapper
 CodexAuthController -->  WebNotificationSupport : notificationSupport
@@ -4694,9 +5232,39 @@ DetailViewModel *--  CatalogArea : area
 DetailViewModel *--  DetailHeader : header
 DetailViewModel *--  NavContextViewModel : nav
 DetailViewModel *--  PublicationThumbnailViewModel : thumbnail
+Draft *--  Change : change
+EditPage "1" o-- "0..*"  Input : inputs
+EditPage "1" o-- "0..*"  Message : messages
+EditPage *--  Chrome : chrome
+EditPage *--  Preview : preview
+EditorialApiErrors *--  EditorialApiMapper : mapper
+EditorialApiMapperImpl ..|>  EditorialApiMapper
+EditorialCatalogApiController *--  EditorialApiMapper : mapper
+EditorialCatalogApiController *--  EditorialCatalog : catalog
+EditorialCatalogController *--  EditorialCatalog : catalog
+EditorialCatalogController *--  EditorialPreview : previews
+EditorialCatalogController *--  WebNotificationSupport : notifications
+EditorialCatalogException "1" o-- "0..*"  Issue : issues
+EditorialCatalogException *--  Reason : reason
+EditorialCatalogService *--  CatalogArea : SPELLS
+EditorialCatalogService *--  EditorialActorPort : actors
+EditorialCatalogService *--  EditorialCatalogWritePort : writer
+EditorialCatalogService *--  EditorialMarkupValidator : markup
+EditorialCatalogService *--  EditorialPermissionsPort : permissions
+EditorialCatalogService *--  RestrictedCatalogQuery : spells
+EditorialCatalogService ..|>  EditorialCatalog
 EditorialDetail *--  ProductBoundEntry : source
+EditorialDraftPreview *--  CatalogAccessPolicy : policy
+EditorialDraftPreview *--  ConditionalBlockProcessor : conditions
+EditorialDraftPreview *--  EditorialCatalogService : catalog
+EditorialDraftPreview *--  TorgMarkupService : markup
+EditorialDraftPreview ..|>  EditorialPreview
+EditorialFields "1" o-- "0..*"  Field : SPELL
+EditorialMarkupValidator *--  EditorialReferenceLookup : lookup
 EditorialPage "1" o-- "0..*"  EditorialSummary : items
 EditorialPublicationResource -->  Publication :  @OneToOne\npublication
+EditorialSpellMapperImpl -->  ValueObjectMapper : valueObjectMapper
+EditorialSpellMapperImpl ..|>  EditorialSpellMapper
 EmbeddedReferences *--  CatalogArea : targetArea
 EmbeddedReferences ..|>  DetailSectionDescriptor
 EntityDetailDto "1" o-- "0..*"  PublicationRefDto : publications
@@ -4708,6 +5276,8 @@ EntitySummaryDto *--  CosmRefDto : cosm
 EntryTeaserDto "1" o-- "0..*"  RequiredProductDto : requiredProducts
 EntryTeaserMapperImpl *--  TorgMappingSupport : torgMappingSupport
 EntryTeaserMapperImpl ..|>  EntryTeaserMapper
+Field "1" o-- "0..*"  Field : children
+Field *--  Kind : kind
 FilterFacetDescriptor *--  GroupingDimension : dimension
 FilterPanelViewModel "1" o-- "0..*"  FacetOption : cosms
 FilterPanelViewModel "1" o-- "0..*"  GroupingFacetGroup : groupingFacets
@@ -4728,6 +5298,7 @@ HomeViewModel "1" o-- "0..*"  PublicationCard : missingPublications
 HomeViewModel "1" o-- "0..*"  PublicationCard : ownedPublications
 HomeViewModel *--  NavContextViewModel : nav
 InMemoryUserNotificationStoreAdapter ..|>  UserNotificationStorePort
+Input "1" o-- "0..*"  Row : rows
 Invalid ..|>  PublicationFilter
 Item *--  ClearanceLevel : clearanceLevel
 Item --|>  TorgEntity
@@ -4756,11 +5327,18 @@ JpaCatalogReferenceAdapter ..|>  CatalogReferencePersistencePort
 JpaCosmPersistenceAdapter *--  CosmEntityMapper : mapper
 JpaCosmPersistenceAdapter *--  CosmRepository : repository
 JpaCosmPersistenceAdapter ..|>  CatalogPersistencePort
+JpaEditorialAuditAdapter *--  EditorialAuditRepository : audits
+JpaEditorialCatalogWriter "1" o-- "0..*"  CatalogArea : ENTITIES
+JpaEditorialCatalogWriter *--  EditorialSpellMapper : spellMapper
+JpaEditorialCatalogWriter *--  JpaEditorialAuditAdapter : audit
+JpaEditorialCatalogWriter *--  SpellRepository : spells
+JpaEditorialCatalogWriter ..|>  EditorialCatalogWritePort
 JpaEditorialIdentityAdapter *--  EditorialIdentityRepository : identities
 JpaEditorialIdentityAdapter ..|>  EditorialIdentityPort
 JpaEditorialPublicationResourceAdapter *--  EditorialPublicationResourceRepository : resources
 JpaEditorialPublicationResourceAdapter *--  PublicationRepository : publications
 JpaEditorialPublicationResourceAdapter ..|>  EditorialPublicationResources
+JpaEditorialReferenceAdapter ..|>  EditorialReferenceLookup
 JpaItemPersistenceAdapter *--  ItemEntityMapper : mapper
 JpaItemPersistenceAdapter *--  ItemRepository : repository
 JpaItemPersistenceAdapter ..|>  CatalogPersistencePort
@@ -4808,6 +5386,8 @@ JpaVehiclePersistenceAdapter *--  VehicleRepository : repository
 JpaVehiclePersistenceAdapter ..|>  CatalogPersistencePort
 LinkedEntryRef *--  CatalogArea : targetArea
 LinkedEntryViewModel *--  CatalogArea : targetArea
+ListPage "1" o-- "0..*"  Hit : hits
+ListPage *--  Chrome : chrome
 Miracle *--  ClearanceLevel : clearanceLevel
 Miracle *--  DifficultyNumber : dn
 Miracle -->  DifficultyNumber : dn
@@ -4860,6 +5440,7 @@ NotificationSessionListener *--  SseNotificationBroadcaster : sseBroadcaster
 NotificationSessionListener *--  UserNotificationStorePort : storePort
 NotificationTarget *--  NotificationTarget : ALL_AUTHENTICATED
 OwnedProducts *--  OwnedProducts : ANONYMOUS
+Page "1" o-- "0..*"  Summary : items
 Perk *--  ClearanceLevel : clearanceLevel
 Perk --|>  TorgEntity
 Perk ..|>  ProductBoundEntry
@@ -4928,6 +5509,7 @@ PowerMapperImpl -->  TorgMappingSupport : torgMappingSupport
 PowerMapperImpl ..|>  PowerMapper
 PowerSummaryDto "1" o-- "0..*"  PublicationRefDto : publications
 PowerSummaryDto *--  ClearanceLevel : clearanceLevel
+Preview "1" o-- "0..*"  Section : sections
 ProductBoundEntry ..|>  CatalogEntry
 ProductOwnershipResolver ..|>  CallerProductsPort
 Prose ..|>  DetailSectionDescriptor
@@ -4962,10 +5544,14 @@ RaceMapperImpl -->  TorgMappingSupport : torgMappingSupport
 RaceMapperImpl ..|>  RaceMapper
 RaceSummaryDto "1" o-- "0..*"  PublicationRefDto : publications
 RaceSummaryDto *--  ClearanceLevel : clearanceLevel
+Record *--  Summary : summary
+Reference *--  EntityType : type
 ReferencedEntryResolver *--  CatalogAccessObserver : observer
 ReferencedEntryResolver *--  CatalogAccessPolicy : policy
 ReferencedEntryResolver *--  CatalogPersistencePort : referenced
 RenderedProseSection *--  SanitizedHtml : content
+Rendering "1" o-- "0..*"  Section : sections
+Rendering *--  Visibility : visibility
 RequiredProductDto *--  PublicationRefDto : publication
 ResolvedEntry *--  CatalogEntry : entry
 RestrictedCatalogQueryService *--  CallerProductsPort : callerProducts

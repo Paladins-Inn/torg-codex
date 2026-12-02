@@ -248,6 +248,16 @@ class CategorySummary {
 }
 
 
+class Change {
+	{field} -values : Map
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +relationships () : Map
+	{method} +toString () : String
+	{method} +values () : Map
+}
+
+
 class CodexHomeOverview {
 	{field} -missingPublications : List
 	{field} -ownedPublications : List
@@ -285,6 +295,52 @@ interface EditorialAccountLifecyclePort {
 }
 
 
+interface EditorialActorPort {
+	{method}  {abstract} +currentEditor () : Optional
+}
+
+
+interface EditorialCatalog {
+	{field} {static} +DEFAULT_PAGE_SIZE : int
+	{field} {static} +MAX_PAGE_SIZE : int
+	{method}  {abstract} +fields ( area : String , record : UUID ) : List
+	{method}  {abstract} +read ( area : String , id : UUID ) : Record
+	{method}  {abstract} +search ( area : String , query : String , offset : int , limit : int ) : Page
+	{method}  {abstract} +update ( area : String , id : UUID , expectedRevision : long , change : Change ) : Record
+	{method}  {abstract} +validate ( area : String , record : UUID , change : Change ) : void
+}
+
+
+class EditorialCatalogException {
+	{method}  {static} +denied ( message : String ) : EditorialCatalogException
+	{method}  {static} +invalid ( issues : List ) : EditorialCatalogException
+	{method} +issues () : List
+	{method}  {static} +notFound () : EditorialCatalogException
+	{method} +reason () : Reason
+	{method}  {static} +stale () : EditorialCatalogException
+}
+
+
+class EditorialCatalogService {
+	{field} {static} -SPELLS : CatalogArea
+	{method} +fields ( area : String , record : UUID ) : List
+	{method} ~prepare ( area : String , id : UUID , change : Change ) : Draft
+	{method} +read ( area : String , id : UUID ) : Record
+	{method}  {static} -record ( spell : Spell , revision : long ) : Record
+	{method} +search ( area : String , query : String , offset : int , limit : int ) : Page
+	{method} -source ( id : UUID ) : Spell
+	{method}  {static} -supported ( area : String ) : void
+	{method} +update ( area : String , id : UUID , expectedRevision : long , change : Change ) : Record
+	{method} +validate ( area : String , record : UUID , change : Change ) : void
+}
+
+
+interface EditorialCatalogWritePort {
+	{method}  {abstract} +revision ( area : CatalogArea , id : UUID ) : OptionalLong
+	{method}  {abstract} +update ( area : CatalogArea , proposed : CatalogEntry , expectedRevision : long , actor : UUID ) : long
+}
+
+
 class EditorialDetail {
 	{field} -source : ProductBoundEntry
 	{method} +equals ( o : Object ) : boolean
@@ -294,9 +350,56 @@ class EditorialDetail {
 }
 
 
+class EditorialDraftPreview {
+	{field} -conditions : ConditionalBlockProcessor
+	{field} -markup : TorgMarkupService
+	{field} -policy : CatalogAccessPolicy
+	{method} -plain ( sections : List , label : String , value : String , owned : Set ) : void
+	{method} +preview ( area : String , record : UUID , change : Change ) : Rendering
+	{method} -sections ( draft : Spell , owned : Set ) : List
+}
+
+
+class EditorialFields {
+	{field} {static} ~AXIOM : String
+	{field} {static} ~CASTING_TIME : String
+	{field} {static} ~CLEARANCE : String
+	{field} {static} ~DN : String
+	{field} {static} ~DURATION : String
+	{field} {static} ~LEVEL : String
+	{field} {static} ~NAME : String
+	{field} {static} ~PUBLICATIONS : String
+	{field} {static} ~RANGE : String
+	{field} {static} ~SKILL : String
+	{field} {static} ~SKILLS : String
+	{field} {static} ~TEXT : String
+	{field} {static} ~VALUE : String
+	{method}  {static} -clearance ( value : Object , saved : ClearanceLevel , issues : List ) : ClearanceLevel
+	{method}  {static} -dn ( value : Object , saved : DifficultyNumber , issues : List ) : DifficultyNumber
+	{method}  {static} -field ( key : String , label : String , kind : Kind , required : boolean , mutable : boolean ) : Field
+	{method}  {static} ~merge ( saved : Spell , change : Change , issues : List ) : Spell
+	{method}  {static} -normalized ( value : Object ) : Object
+	{method}  {static} -skills ( value : Object , saved : Map , issues : List ) : Map
+	{method}  {static} ~spell () : List
+	{method}  {static} -text ( key : String , value : Object , saved : String , issues : List ) : String
+	{method}  {static} ~texts ( spell : Spell ) : Map
+	{method}  {static} -unknown ( key : String ) : Issue
+	{method}  {static} ~values ( spell : Spell ) : Map
+}
+
+
 interface EditorialIdentityPort {
 	{method}  {abstract} +displayName ( editor : UUID ) : Optional
 	{method}  {abstract} +resolveActive ( verifiedIssuer : String , verifiedSubject : String , preferredUsername : String ) : Optional
+}
+
+
+class EditorialMarkupValidator {
+	{field} {static} -CONDITION : Pattern
+	{method} -conditions ( field : String , before : String , after : String , issues : List ) : void
+	{method}  {static} -publications ( constructs : List ) : Set
+	{method} -references ( field : String , before : String , after : String , issues : List ) : void
+	{method} +validate ( saved : Map , proposed : Map ) : List
 }
 
 
@@ -315,9 +418,20 @@ interface EditorialPermissionsPort {
 }
 
 
+interface EditorialPreview {
+	{method}  {abstract} +preview ( area : String , record : UUID , change : Change ) : Rendering
+}
+
+
 interface EditorialPublicationResources {
 	{method}  {abstract} +register ( publicationId : UUID , resourceId : String ) : void
 	{method}  {abstract} +registered ( codexIds : Set ) : Map
+}
+
+
+interface EditorialReferenceLookup {
+	{method}  {abstract} +knownPublications ( codexIds : Set ) : Set
+	{method}  {abstract} +resolvableReferences ( type : EntityType , identifiers : Set ) : Set
 }
 
 
@@ -341,6 +455,29 @@ class FacetOption {
 	{method} +key () : String
 	{method} +label () : String
 	{method} +selected () : boolean
+	{method} +toString () : String
+}
+
+
+class Field {
+	{field} -choices : List
+	{field} -key : String
+	{field} -label : String
+	{field} -mutable : boolean
+	{field} -repeated : boolean
+	{field} -required : boolean
+	{field} -targetArea : String
+	{method} +children () : List
+	{method} +choices () : List
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +key () : String
+	{method} +kind () : Kind
+	{method} +label () : String
+	{method} +mutable () : boolean
+	{method} +repeated () : boolean
+	{method} +required () : boolean
+	{method} +targetArea () : String
 	{method} +toString () : String
 }
 
@@ -382,6 +519,31 @@ class Invalid {
 }
 
 
+class Issue {
+	{field} -code : String
+	{field} -field : String
+	{field} -message : String
+	{method} +code () : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +field () : String
+	{method} +hashCode () : int
+	{method} +message () : String
+	{method} +toString () : String
+}
+
+
+enum Kind {
+	{field} +BOOLEAN
+	{field} +DECIMAL
+	{field} +ENUM
+	{field} +INTEGER
+	{field} +MARKDOWN
+	{field} +RECORD
+	{field} +REFERENCE
+	{field} +TEXT
+}
+
+
 class LinkedEntryRef {
 	{field} -canonicalSlug : String
 	{field} -id : UUID
@@ -395,6 +557,10 @@ class LinkedEntryRef {
 	{method} +name () : String
 	{method} +targetArea () : CatalogArea
 	{method} +toString () : String
+}
+
+
+class MissingRecordException {
 }
 
 
@@ -459,6 +625,16 @@ enum Operation {
 }
 
 
+class Page {
+	{field} -nextOffset : Integer
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +items () : List
+	{method} +nextOffset () : Integer
+	{method} +toString () : String
+}
+
+
 class PublicEntry {
 	{field} -entry : CatalogEntry
 	{method} +entry () : CatalogEntry
@@ -509,10 +685,57 @@ interface RawLookupResult {
 }
 
 
+enum Reason {
+	{field} +CONFLICT
+	{field} +DENIED
+	{field} +INVALID
+	{field} +NOT_FOUND
+	{field} +STALE
+}
+
+
+class Record {
+	{field} -revision : long
+	{field} -values : Map
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +revision () : long
+	{method} +summary () : Summary
+	{method} +toString () : String
+	{method} +values () : Map
+}
+
+
 class ReferencedEntryResolver {
 	{field} -policy : CatalogAccessPolicy
 	{method} -accessibleIds ( requested : Set , owned : OwnedProducts ) : Set
 	{method} +filter ( entries : List , owned : OwnedProducts ) : List
+}
+
+
+class RejectedWriteException {
+}
+
+
+class RelationDelta {
+	{field} -add : Set
+	{field} -remove : Set
+	{method} +add () : Set
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +remove () : Set
+	{method} +toString () : String
+}
+
+
+class Rendering {
+	{field} -simulatedProducts : List
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +sections () : List
+	{method} +simulatedProducts () : List
+	{method} +toString () : String
+	{method} +visibility () : Visibility
 }
 
 
@@ -583,6 +806,19 @@ class RestrictedTeaser {
 }
 
 
+class Section {
+	{field} -html : String
+	{field} -label : String
+	{field} -text : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +html () : String
+	{method} +label () : String
+	{method} +text () : String
+	{method} +toString () : String
+}
+
+
 class Selected {
 	{field} -displayName : String
 	{field} -publicationId : UUID
@@ -606,6 +842,23 @@ class SessionChannel {
 enum SortDirection {
 	{field} +ASC
 	{field} +DESC
+}
+
+
+class StaleRevisionException {
+}
+
+
+class Summary {
+	{field} -area : String
+	{field} -id : UUID
+	{field} -name : String
+	{method} +area () : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +id () : UUID
+	{method} +name () : String
+	{method} +toString () : String
 }
 
 
@@ -710,6 +963,13 @@ interface UserNotificationStorePort {
 }
 
 
+enum Visibility {
+	{field} +HIDDEN
+	{field} +READABLE
+	{field} +TEASER
+}
+
+
 
 
 Absent ..|>  CatalogDetailResult
@@ -733,11 +993,26 @@ CatalogReferenceQueryService *--  CatalogAccessObserver : observer
 CatalogReferenceQueryService *--  CatalogReferencePersistencePort : persistence
 CatalogReferenceQueryService ..|>  CatalogReferenceQuery
 CatalogUsageObserver *--  CatalogUsageObserver : NO_OP
+Change "1" o-- "0..*"  RelationDelta : relationships
 CodexHomeOverview "1" o-- "0..*"  CategorySummary : categories
 CodexOverviewService "1" o-- "0..*"  AreaSource : sources
 CodexOverviewService *--  CallerProductsPort : callerProducts
 CodexOverviewService ..|>  CodexOverviewQuery
+EditorialCatalogException "1" o-- "0..*"  Issue : issues
+EditorialCatalogException *--  Reason : reason
+EditorialCatalogService *--  EditorialActorPort : actors
+EditorialCatalogService *--  EditorialCatalogWritePort : writer
+EditorialCatalogService *--  EditorialMarkupValidator : markup
+EditorialCatalogService *--  EditorialPermissionsPort : permissions
+EditorialCatalogService *--  RestrictedCatalogQuery : spells
+EditorialCatalogService ..|>  EditorialCatalog
+EditorialDraftPreview *--  EditorialCatalogService : catalog
+EditorialDraftPreview ..|>  EditorialPreview
+EditorialFields "1" o-- "0..*"  Field : SPELL
+EditorialMarkupValidator *--  EditorialReferenceLookup : lookup
 EditorialPage "1" o-- "0..*"  EditorialSummary : items
+Field "1" o-- "0..*"  Field : children
+Field *--  Kind : kind
 GrantedProduct ..|>  RawLookupResult
 GrantedProductEntry ..|>  CatalogDetailResult
 Invalid ..|>  PublicationFilter
@@ -746,11 +1021,15 @@ None ..|>  PublicationSelection
 NotFound ..|>  RawLookupResult
 NotificationAction *--  NotificationActionKind : kind
 NotificationTarget *--  NotificationTarget : ALL_AUTHENTICATED
+Page "1" o-- "0..*"  Summary : items
 PublicEntry ..|>  RawLookupResult
 PublicReferenceEntry "1" o-- "0..*"  PublicationContentCount : contentCounts
 PublicReferenceEntry ..|>  CatalogDetailResult
+Record *--  Summary : summary
 ReferencedEntryResolver *--  CatalogAccessObserver : observer
 ReferencedEntryResolver *--  CatalogPersistencePort : referenced
+Rendering "1" o-- "0..*"  Section : sections
+Rendering *--  Visibility : visibility
 RestrictedCatalogQueryService *--  CallerProductsPort : callerProducts
 RestrictedCatalogQueryService *--  CatalogAccessObserver : observer
 RestrictedCatalogQueryService *--  CatalogPersistencePort : persistence

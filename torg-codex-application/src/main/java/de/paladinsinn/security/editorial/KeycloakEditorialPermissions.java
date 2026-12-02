@@ -1,5 +1,6 @@
 package de.paladinsinn.security.editorial;
 
+import de.paladinsinn.torg.codex.application.port.out.EditorialActorPort;
 import de.paladinsinn.torg.codex.application.port.out.EditorialIdentityPort;
 import de.paladinsinn.torg.codex.application.port.out.EditorialPermissionsPort;
 import de.paladinsinn.torg.codex.application.port.out.EditorialPublicationResources;
@@ -23,11 +24,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @RequiredArgsConstructor
-public final class KeycloakEditorialPermissions implements EditorialPermissionsPort {
+public final class KeycloakEditorialPermissions implements EditorialPermissionsPort, EditorialActorPort {
     private static final String CHIEF = "ROLE_CHIEF_EDITOR";
     private static final String EDITOR = "ROLE_EDITOR_";
     private final EditorialProvider provider;
@@ -49,23 +52,43 @@ public final class KeycloakEditorialPermissions implements EditorialPermissionsP
     record Eligible(boolean chief, Map<String, String> resources) {
     }
 
-    Eligible eligible(Authentication auth) {
-        final String subject;
-        final String preferredUsername;
+    /**
+     * Verified identity claims of unexpired editorial credentials.
+     * @param subject verified subject
+     * @param preferredUsername verified {@code preferred_username}, or {@code null}
+     */
+    private record Credential(String subject, String preferredUsername) {
+    }
+
+    private static Credential credential(Authentication auth) {
         if (auth instanceof JwtAuthenticationToken bearer && bearer.getToken().getExpiresAt().isAfter(Instant.now())) {
-            subject = bearer.getToken().getSubject();
-            preferredUsername = bearer.getToken().getClaimAsString(StandardClaimNames.PREFERRED_USERNAME);
-        } else if (auth != null && auth.getPrincipal() instanceof EditorialBrowserUser browser
-                && browser.deadline.isAfter(Instant.now())) {
-            subject = browser.getSubject();
-            preferredUsername = browser.getPreferredUsername();
-        } else {
-            throw denied();
+            return new Credential(bearer.getToken().getSubject(),
+                    bearer.getToken().getClaimAsString(StandardClaimNames.PREFERRED_USERNAME));
         }
+        if (auth != null && auth.getPrincipal() instanceof EditorialBrowserUser browser
+                && browser.deadline.isAfter(Instant.now())) {
+            return new Credential(browser.getSubject(), browser.getPreferredUsername());
+        }
+        throw denied();
+    }
+
+    @Override
+    public Optional<UUID> currentEditor() {
+        try {
+            var credential = credential(SecurityContextHolder.getContext().getAuthentication());
+            return identities.resolveActive(provider.issuer(), credential.subject(), credential.preferredUsername());
+        } catch (AccessDeniedException denied) {
+            return Optional.empty();
+        }
+    }
+
+    Eligible eligible(Authentication auth) {
+        var credential = credential(auth);
         Set<String> roles = auth.getAuthorities().stream().map(GrantedAuthority::getAuthority).collect(Collectors.toSet());
         boolean chief = roles.contains(CHIEF);
         var ids = roles.stream().filter(s -> s.startsWith(EDITOR)).map(s -> s.substring(EDITOR.length())).collect(Collectors.toSet());
-        if ((!chief && ids.isEmpty()) || identities.resolveActive(provider.issuer(), subject, preferredUsername).isEmpty()) {
+        if ((!chief && ids.isEmpty())
+                || identities.resolveActive(provider.issuer(), credential.subject(), credential.preferredUsername()).isEmpty()) {
             throw denied();
         }
         var resources = chief ? Map.<String, String>of() : publications.registered(ids);
