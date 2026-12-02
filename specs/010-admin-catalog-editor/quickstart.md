@@ -203,25 +203,24 @@ Blocked or not verifiable here, so **operational readiness is not claimed**:
 * The CronJob, its `torg-codex-database` secret and the reviewer role grant were not applied to a real cluster or
   production database; IdP deprovisioning was not rehearsed against a live Keycloak realm (WireMock only).
 
-### Full reactor (T053, 2026-12-02) — not green, merge blocked
+### Full reactor (T053, 2026-12-02) — green
 
-`./mvnw clean verify` from the root was run twice on the Phase 9 working tree; the reactor stopped in the unit-test
-phase both times, so the `torg-codex` Failsafe suites did not run in it (they passed in the T051 run above).
-Checkstyle reported 0 violations; it runs only in domain, application and data, because `torg-codex` inherits from
-`spring-boot-starter-parent` instead of the reactor parent that defines the Checkstyle profile. Migration guards
-(`LiquibaseChangelogGuardTest`, `EditorialSchemaIT`, `LiquibaseImportIT` and the other data ITs) and all
-architecture tests passed. The regenerated `docs/modules/arc42/images/uml/classes/torg-codex.puml` only adds the
-FR-021 view members (`FieldProblem`, `Input.problems`/`invalid`/`problemId`/`describedBy`/`toBuilder`) and matches
-the code.
+Final `./mvnw clean verify` from the root: **BUILD SUCCESS**, 946 tests, 0 failures, 0 errors, 1 skipped
+(`CharacterizationFixtureCaptureTest`, which only runs with `-Dcharacterization.capture=true`). All four modules
+passed, including the `torg-codex` Failsafe suites, the migration guards (`LiquibaseChangelogGuardTest`,
+`EditorialSchemaIT`, `LiquibaseImportIT`) and all architecture tests. Checkstyle reported 0 violations; it runs only
+in domain, application and data, because `torg-codex` inherits from `spring-boot-starter-parent` instead of the
+reactor parent that defines the Checkstyle profile (pre-existing). The regenerated
+`docs/modules/arc42/images/uml/classes/torg-codex.puml` matches the code.
 
-| Failure | Classification | Evidence |
+Failures found in the first two runs and how they were resolved:
+
+| Failure | Cause | Resolution |
 |---|---|---|
-| `CatalogBrowseServiceTest.groupDetailListsOnlyAccessibleMembersSortedByNameWithCanonicalLinks` (run 1 only) | Pre-existing flaky test: two perks named `Alpha` get random UUIDs, and the canonical slug suffix goes to the larger UUID, so the expected order holds only about half the time | Assertion since `d6a4131`, slug tie-break since `681017d`; passed in run 2 and at `30b054f` |
-| Session ID not rotated on reader login: `CsrfCorsProtectionTest.genuineRenderedFormTokensSucceedRotateOnLoginAndClearOnLogout`, `CodexAuthControllerTest.tokenFirstLoginRedirectsAndRendersFreeTierDestinationUnderThreeSecondsWhileLibraryRemainsPending` (and `ApiKeySessionAuthenticationTest.changingTheKeyReplacesTheSessionIdentityAndRotatesTheSessionId`) | Feature branch, introduced by the dependency upgrade in Phase 1 (`bdd6435`, Spring Boot 4.1.1/4.0.6 → 4.1.2); not caused by Phase 9. Whether only MockMvc or also real session-fixation protection changed is not yet analysed | Pass at `30b054f`, fail at `bdd6435` and at HEAD in isolation |
-| `ApiKeySessionAuthenticationTest` (all 13: context fails, no `EditorialIdentityPort` bean) | Feature branch, since `b462057`: `TorgCodexSecurityConfig` imports `EditorialSecurityConfig`, which the slim test context does not satisfy | Fails deterministically at HEAD; passes at `30b054f` |
-| `WebPageMetricsTest.recordsSinglePageMetricForAllEightPagesWithUniformTagKeysAndExcludesNonPageTraffic` (`/admin/notifications/stream` `403` instead of `204`) | Feature branch: unauthenticated `/admin` is now refused without an editorial login (FR-013); the reader test still expects the old anonymous admin stream | Passes at `bdd6435` and `30b054f`, fails at HEAD |
-
-These must be resolved, and the full reactor rerun green, before merge.
+| Session ID not rotated on reader login in `CsrfCorsProtectionTest`, `CodexAuthControllerTest` and one `ApiKeySessionAuthenticationTest` case | Spring Framework 7.0.10 (Boot 4.1.2): `MockHttpServletRequest.isRequestedSessionIdValid()` is now only `true` when a requested session ID is set. Spring Security's session-fixation protection only rotates sessions the client requested, so MockMvc requests carrying a bare session object skipped the rotation. Real servlet containers set the requested ID from the session cookie; production rotation is unchanged (`ChangeSessionIdAuthenticationStrategy`). | Test helper `BrowserSessionCookie` sets the requested session ID like a browser cookie in the three test classes. |
+| `ApiKeySessionAuthenticationTest` context (all 13 tests) | `TorgCodexSecurityConfig` imports the editorial chains (as in production); the slim test context lacked their outbound ports. | Mock `EditorialIdentityPort` and `EditorialPublicationResources` in the test context; without an identity provider the editorial chains deny every admin request. |
+| `WebPageMetricsTest` expected `204` from anonymous `/admin/notifications/stream` | Unauthenticated `/admin` is now refused without an editorial login (FR-001/FR-013). | Expect `403`; the request is still excluded from page metrics. |
+| `CatalogBrowseServiceTest.groupDetailListsOnlyAccessibleMembersSortedByNameWithCanonicalLinks` (run 1 only) | Pre-existing flaky test: two perks named `Alpha` get random UUIDs and the canonical slug suffix goes to the larger UUID. | Not changed (unrelated to this feature); passed in the final run. |
 
 ## End-to-end scenario
 

@@ -52,6 +52,7 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import de.paladinsinn.torg.codex.security.BrowserSessionCookie;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 
@@ -129,7 +130,7 @@ class CodexAuthControllerTest {
         if (libCache != null) {
             libCache.clear();
         }
-        mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
+        mockMvc = BrowserSessionCookie.presentSessionCookie(MockMvcBuilders.webAppContextSetup(webApplicationContext))
                 .apply(springSecurity())
                 .build();
     }
