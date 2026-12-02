@@ -33,6 +33,9 @@ appends `editorial-collections-seed.sql` to its seed batch: extra A and B member
 named `collections …` (IDs `md5('editorial:<suite>:<key>')`, see
 `EditorialTestSupport#fixtureId(String, String)`), hidden B members after the A
 members of the base lists, a hidden B unlocking perk and a perk in a B group.
+`EditorialListCreationIT` (FR-020, suite `creation`) uses only the base and resource
+seeds; its created groups and lists are named `creation …` and removed by
+`editorial-created-cleanup.sql`.
 
 After implementation, run the focused integration classes planned for this feature, then the whole reactor:
 
