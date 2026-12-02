@@ -107,3 +107,76 @@
         }
     });
 }());
+
+/*
+ * Server-side relationship search (FR-019). htmx loads result pages from the shared choice rules; nothing is loaded
+ * in bulk. Selections survive a new search because checked results move into the field's selection area before the
+ * results are replaced, and results already selected there are dropped. Enter in a search box searches instead of
+ * saving. Without JavaScript the Search and More buttons re-render the page with the draft instead.
+ */
+(function () {
+    'use strict';
+
+    function dedupe(fieldset) {
+        var selected = fieldset.querySelector('[data-relationship-selected]');
+        var results = fieldset.querySelector('[data-relationship-results]');
+        if (!selected || !results) {
+            return;
+        }
+        selected.querySelectorAll('input[value]').forEach(function (chosen) {
+            if (!chosen.value) {
+                return;
+            }
+            results.querySelectorAll('input').forEach(function (offered) {
+                var row = offered.closest('.form-check');
+                if (offered.value === chosen.value && row) {
+                    row.remove();
+                }
+            });
+        });
+    }
+
+    document.addEventListener('keydown', function (event) {
+        var input = event.target;
+        if (event.key === 'Enter' && input.matches && input.matches('[data-relationship-search]')) {
+            event.preventDefault();
+            if (window.htmx) {
+                window.htmx.trigger(input, 'relationship-search');
+            }
+        }
+    });
+
+    document.addEventListener('htmx:beforeSwap', function (event) {
+        var target = event.detail.target;
+        if (!target || !target.matches || !target.matches('[data-relationship-results]')) {
+            return;
+        }
+        var fieldset = target.closest('[data-relationship]');
+        var selected = fieldset ? fieldset.querySelector('[data-relationship-selected]') : null;
+        if (!selected || !event.detail.shouldSwap) {
+            return;
+        }
+        target.querySelectorAll('input:checked').forEach(function (input) {
+            var row = input.closest('.form-check');
+            if (row) {
+                selected.appendChild(row);
+            }
+        });
+    });
+
+    document.addEventListener('htmx:load', function (event) {
+        var fieldset = event.target && event.target.closest ? event.target.closest('[data-relationship]') : null;
+        if (fieldset) {
+            dedupe(fieldset);
+        }
+    });
+
+    document.addEventListener('htmx:responseError', function (event) {
+        var target = event.detail.target;
+        var fieldset = target && target.closest ? target.closest('[data-relationship]') : null;
+        var results = fieldset ? fieldset.querySelector('[data-relationship-results]') : null;
+        if (results) {
+            results.textContent = 'The search is unavailable. Reload the entry to continue editing.';
+        }
+    });
+}());

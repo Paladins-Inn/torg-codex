@@ -23,20 +23,27 @@ import org.springframework.web.servlet.View;
 import org.springframework.web.util.UriUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
  * Admin browser surface of the editorial catalog (ADR-020, ADR-025, ADR-026) for all 17 categories: search,
  * creation and edit forms with typed fields and full source, explicit save and a CSRF-protected, server-rendered
- * "Simulated reader" preview. Collection relationships show the current members the editor may change as
- * read-only labels with explicit remove controls and the eligible records as explicit add controls; hidden member
- * IDs are never serialized. Every request goes through the shared {@link EditorialCatalog} rules; drafts are
+ * "Simulated reader" preview. Relationships, on collections and on their members (FR-019), show the current
+ * members the editor may read as labels, with explicit remove controls only for editable ones, and offer additions
+ * through a server-side name search over all eligible, permitted records: htmx loads result pages from
+ * {@code GET …/relations/{field}} using the shared choice rules, and without JavaScript the search re-renders the
+ * page with the draft through a CSRF-protected {@code POST …/relations}. Hidden member IDs are never serialized. Every request goes through the shared {@link EditorialCatalog} rules; drafts are
  * only echoed back while the editor is still authorized for the record, and a missing or out-of-scope record
  * shows no draft. Outcomes use the status mapping shared with the admin API; when the authorization service is
  * unavailable the page fails closed with {@code 503} and without the draft.
@@ -52,6 +59,10 @@ public class EditorialCatalogController {
     private static final String UNAVAILABLE = "admin/pages/catalogUnavailable";
     private static final Pattern REVISION = Pattern.compile("0|[1-9][0-9]{0,18}");
     private static final int CHOICES = EditorialCatalog.MAX_PAGE_SIZE;
+    private static final int RESULTS = EditorialCatalog.DEFAULT_PAGE_SIZE;
+    private static final String RELATIONS = "/relations";
+    private static final String RESULTS_FRAGMENT = "admin/fragments/editorialRelationshipChoices";
+    private static final String PROBLEM_FRAGMENT = "admin/fragments/editorialRelationshipProblem";
     private final EditorialCatalog catalog;
     private final EditorialPreview previews;
     private final WebNotificationSupport notifications;
@@ -205,6 +216,60 @@ public class EditorialCatalogController {
         }
     }
 
+    /** Without JavaScript: re-renders the creation form with the draft and the submitted relationship searches. */
+    @PostMapping(BASE + "{area}" + RELATIONS)
+    public String searchCreation(@PathVariable String area, @RequestParam MultiValueMap<String, String> form,
+                                 Model model, HttpServletRequest request, HttpServletResponse response) {
+        try {
+            model.addAttribute(MODEL, creationPage(area, form, List.of(), null, request));
+            return EDIT;
+        } catch (EditorialCatalogException failure) {
+            return failure(failure, model, request, response);
+        }
+    }
+
+    /** Without JavaScript: re-renders the edit form with the draft and the submitted relationship searches. */
+    @PostMapping(BASE + "{area}/{id}" + RELATIONS)
+    public String search(@PathVariable String area, @PathVariable UUID id,
+                         @RequestParam MultiValueMap<String, String> form, Model model, HttpServletRequest request,
+                         HttpServletResponse response) {
+        String revision = form.getFirst(EditorialForms.REVISION);
+        try {
+            var record = catalog.read(area, id);
+            model.addAttribute(MODEL, page(record, revision == null ? String.valueOf(record.revision()) : revision, form,
+                    List.of(), false, null, request));
+            return EDIT;
+        } catch (EditorialCatalogException failure) {
+            return lost(failure, model, request, response);
+        }
+    }
+
+    /**
+     * One page of the server-side relationship search as an htmx fragment, using the shared choice rules: only
+     * eligible records the editor may change, checked before paging. Nothing is written, so no CSRF token is needed.
+     */
+    @GetMapping(BASE + "{area}" + RELATIONS + "/{field}")
+    public String relationChoices(@PathVariable String area, @PathVariable String field,
+                                  @RequestParam(name = "record", required = false) UUID record,
+                                  @RequestParam MultiValueMap<String, String> params, Model model,
+                                  HttpServletResponse response) {
+        try {
+            var descriptor = catalog.fields(area, record).stream()
+                    .filter(candidate -> candidate.key().equals(field) && candidate.relationship() && candidate.mutable())
+                    .findFirst().orElseThrow(() -> EditorialCatalogException.invalid(List.of(new EditorialCatalog.Issue(
+                            "field", "unknown-field", "Choose a relationship field of the category."))));
+            String name = EditorialForms.RELATIONSHIPS + field;
+            model.addAttribute("results", results(area, descriptor, record, params.getFirst(name + EditorialForms.QUERY),
+                    offset(params.getFirst(name + EditorialForms.OFFSET)), Set.of()));
+            return RESULTS_FRAGMENT;
+        } catch (EditorialCatalogException failure) {
+            response.setStatus(status(failure).value());
+            model.addAttribute("message", failure.reason() == EditorialCatalogException.Reason.INVALID
+                    ? failure.getMessage() : "The search is unavailable. Reload the entry to continue editing.");
+            return PROBLEM_FRAGMENT;
+        }
+    }
+
     /**
      * The current request's MVC context.
      * @param model view model
@@ -242,7 +307,7 @@ public class EditorialCatalogController {
         Map<String, Object> values = record.values();
         return new EditorialViews.EditPage(chrome(record.summary().name(), request), area, label(area), record.summary().id(),
                 record.summary().name(), revision, EditorialForms.inputs(fields, values, draft,
-                assignable(area, fields, record.summary().id()), relations(area, fields, record.summary().id())),
+                assignable(area, fields, record.summary().id()), relations(area, fields, record.summary().id(), draft)),
                 messages, saved, preview);
     }
 
@@ -252,7 +317,8 @@ public class EditorialCatalogController {
         var fields = catalog.fields(area, null);
         String title = "New " + singular(area);
         return new EditorialViews.EditPage(chrome(title, request), area, label(area), null, title, null,
-                EditorialForms.inputs(fields, Map.of(), draft, assignable(area, fields, null), relations(area, fields, null)),
+                EditorialForms.inputs(fields, Map.of(), draft, assignable(area, fields, null),
+                        relations(area, fields, null, draft)),
                 messages, false, preview);
     }
 
@@ -268,19 +334,63 @@ public class EditorialCatalogController {
                         false)).toList();
     }
 
-    /** Eligible additions of every editable relationship field, already checked for the editor's scope. */
-    private Map<String, EditorialViews.Choices> relations(String area, List<EditorialCatalog.Field> fields, UUID record) {
+    /**
+     * Search state of every editable relationship field: the page of the submitted search (or the first page) and
+     * the draft's selections outside it, named only while the editor may still read them.
+     */
+    private Map<String, EditorialViews.Choices> relations(String area, List<EditorialCatalog.Field> fields, UUID record,
+                                                          MultiValueMap<String, String> draft) {
         Map<String, EditorialViews.Choices> relations = new LinkedHashMap<>();
         for (var field : fields) {
             if (field.relationship() && field.mutable()) {
-                var page = catalog.choices(area, new EditorialCatalog.ChoiceQuery(EditorialCatalog.Purpose.RELATIONSHIP,
-                        record, field.key(), null, 0, CHOICES));
-                relations.put(field.key(), new EditorialViews.Choices(page.items().stream().map(choice ->
-                        new EditorialViews.Option(choice.id().toString(), choice.name(), false)).toList(),
-                        page.nextOffset() != null));
+                String name = EditorialForms.RELATIONSHIPS + field.key();
+                Set<String> added = draft == null ? Set.of()
+                        : new LinkedHashSet<>(EditorialForms.filled(draft.get(name + EditorialForms.ADD)));
+                var results = results(area, field, record, draft == null ? null : draft.getFirst(name + EditorialForms.QUERY),
+                        draft == null ? 0 : offset(draft.getFirst(name + EditorialForms.OFFSET)), added);
+                Set<String> offered = new HashSet<>();
+                results.options().forEach(option -> offered.add(option.value()));
+                List<EditorialViews.Option> selected = new ArrayList<>();
+                added.stream().filter(id -> !offered.contains(id)).forEach(id -> selection(field, id).ifPresent(selected::add));
+                relations.put(field.key(), new EditorialViews.Choices(results, selected));
             }
         }
         return relations;
+    }
+
+    /** A page of eligible additions of a relationship field, checked for the editor's scope before paging. */
+    private EditorialViews.Results results(String area, EditorialCatalog.Field field, UUID record, String query,
+                                           int offset, Set<String> added) {
+        var page = catalog.choices(area, new EditorialCatalog.ChoiceQuery(EditorialCatalog.Purpose.RELATIONSHIP,
+                record, field.key(), query, offset, RESULTS));
+        String target = BASE + area + (record == null ? "" : "/" + record);
+        String search = BASE + area + RELATIONS + "/" + field.key() + (record == null ? "" : "?record=" + record);
+        return new EditorialViews.Results(field.key(), !field.repeated(), page.items().stream().map(choice ->
+                new EditorialViews.Option(choice.id().toString(), choice.name(), added.contains(choice.id().toString())))
+                .toList(), offset, page.nextOffset(), search, target + RELATIONS);
+    }
+
+    /** A draft selection with the name the editor may read, or nothing for unknown and inaccessible records. */
+    private Optional<EditorialViews.Option> selection(EditorialCatalog.Field field, String id) {
+        try {
+            var target = catalog.read(field.targetArea(), UUID.fromString(id));
+            return Optional.of(new EditorialViews.Option(id, target.summary().name(), true));
+        } catch (IllegalArgumentException malformed) {
+            return Optional.empty();
+        } catch (EditorialCatalogException failure) {
+            if (failure.reason() == EditorialCatalogException.Reason.UNAVAILABLE) {
+                throw failure;
+            }
+            return Optional.empty();
+        }
+    }
+
+    private static int offset(String submitted) {
+        try {
+            return submitted == null ? 0 : Math.max(Integer.parseInt(submitted.strip()), 0);
+        } catch (NumberFormatException malformed) {
+            return 0;
+        }
     }
 
     private String failure(EditorialCatalogException failure, Model model, HttpServletRequest request,

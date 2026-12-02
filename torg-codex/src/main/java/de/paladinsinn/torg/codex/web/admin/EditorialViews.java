@@ -92,13 +92,13 @@ public final class EditorialViews {
      * @param rows repeated rows
      * @param columns columns of repeated rows
      * @param values repeated values of a list
-     * @param options selectable options; the eligible additions of a relationship
-     * @param members current relationship members the editor may change, checked when marked for removal
+     * @param options selectable options such as assignable publications
+     * @param relation the members, search and selections of a relationship
      */
     @lombok.Builder
     public record Input(String kind, String name, String id, String label, String value, List<String> choices,
                         List<Row> rows, List<Column> columns, List<String> values, List<Option> options,
-                        List<Option> members) {
+                        Relation relation) {
         public Input {
             value = value == null ? "" : value;
             choices = choices == null ? List.of() : List.copyOf(choices);
@@ -106,18 +106,69 @@ public final class EditorialViews {
             columns = columns == null ? List.of() : List.copyOf(columns);
             values = values == null ? List.of() : List.copyOf(values);
             options = options == null ? List.of() : List.copyOf(options);
-            members = members == null ? List.of() : List.copyOf(members);
         }
     }
 
     /**
-     * Eligible additions of a relationship field.
-     * @param options the first page of eligible records
-     * @param more whether further eligible records exist
+     * A current member of a relationship.
+     * @param value member UUID
+     * @param label member name
+     * @param removed whether marked for removal
+     * @param editable whether the editor may remove it; other readable members are shown read-only
      */
-    public record Choices(List<Option> options, boolean more) {
-        public Choices {
+    public record Member(String value, String label, boolean removed, boolean editable) {
+    }
+
+    /**
+     * One page of the server-side relationship search (FR-019), rendered into the form and as an htmx fragment.
+     * @param field relationship field key
+     * @param single whether at most one record can be chosen, such as the group of a perk
+     * @param options eligible, permitted records of the page; checked when selected in the draft
+     * @param offset offset of the page
+     * @param nextOffset offset of the next page, or {@code null}
+     * @param searchPath htmx search endpoint including the record parameter
+     * @param fallbackPath form action that re-renders the page with the draft and the search without JavaScript
+     */
+    public record Results(String field, boolean single, List<Option> options, int offset, Integer nextOffset,
+                          String searchPath, String fallbackPath) {
+        public Results {
             options = List.copyOf(options);
+        }
+
+        /** Base name of the relationship's form parameters. */
+        public String name() {
+            return "relationships." + field;
+        }
+
+        /** Base element id of the relationship's controls. */
+        public String id() {
+            return "relation-" + field;
+        }
+    }
+
+    /**
+     * Search state of a relationship field prepared by the controller.
+     * @param results the current search page
+     * @param selected records added in the submitted draft that are not on the page, with their names
+     */
+    public record Choices(Results results, List<Option> selected) {
+        public Choices {
+            selected = List.copyOf(selected);
+        }
+    }
+
+    /**
+     * A relationship control.
+     * @param results the current search page
+     * @param members current members the editor may read
+     * @param selected records added in the submitted draft that are not on the page
+     * @param query current search text
+     */
+    public record Relation(Results results, List<Member> members, List<Option> selected, String query) {
+        public Relation {
+            members = List.copyOf(members);
+            selected = List.copyOf(selected);
+            query = query == null ? "" : query;
         }
     }
 

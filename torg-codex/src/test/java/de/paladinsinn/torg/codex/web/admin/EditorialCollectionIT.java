@@ -4,6 +4,7 @@ import de.paladinsinn.torg.codex.application.port.out.EditorialCatalogWritePort;
 import de.paladinsinn.torg.codex.application.port.out.EditorialIdentityPort;
 import de.paladinsinn.torg.codex.domain.catalog.CatalogArea;
 import de.paladinsinn.torg.codex.domain.model.PerkGroup;
+import de.paladinsinn.torg.codex.domain.model.Spell;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -40,6 +44,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * four collection types, perk moves that check and advance both the old and the new group, persisted unlocking
  * perks, permitted empty lists, rejected duplicate, wrong-category, missing and out-of-scope selections, hidden
  * members that are neither shown nor removed, and real reader views that keep their member order and DRM.
+ * T058 (FR-019): the server-side relationship search beyond the first 100 eligible targets with its no-JS
+ * fallback, member-side list selection of spells, miracles and powers and perk-group selection of perks, offered
+ * and changeable only for editable lists and groups while readable ones stay read-only and hidden ones invisible,
+ * all of them preserved, and revision conflicts on a changed list.
  */
 @Sql(scripts = {"/sql/editorial-suite-collections.sql", "/sql/editorial-fixture-keys.sql",
         "/sql/editorial-catalog-seed.sql", "/sql/editorial-resource-seed.sql", "/sql/editorial-collections-seed.sql"},
@@ -294,6 +302,204 @@ class EditorialCollectionIT extends EditorialTestSupport {
         assertThat(auditActions(group)).hasSize(audits);
     }
 
+    @Test
+    void relationshipSearchFindsEligibleTargetsBeyondTheFirstHundred() throws Exception {
+        var editor = aOnly("collections-a-search");
+        UUID spell = extra("s-spell");
+        UUID zeta = extra("m-spell-list-zeta");
+        var page = open(editor, "spells", spell);
+        assertThat(page.getContentAsString()).contains("id=\"relation-lists-q\"").contains("relation-lists-add-" + bulk(1))
+                .doesNotContain("relation-lists-add-" + zeta).doesNotContain("collections Member spell list b")
+                .doesNotContain(extra("m-spell-list-b").toString());
+
+        var found = search(editor, "spells", spell, "lists", "zeta", 0);
+        assertThat(found.getStatus()).isEqualTo(200);
+        assertThat(found.getContentAsString()).contains("relation-lists-add-" + zeta)
+                .contains("collections Member spell list zeta").doesNotContain("Bulk list").doesNotContain("<html");
+        var first = search(editor, "spells", spell, "lists", "Bulk list", 0).getContentAsString();
+        assertThat(first).contains("relation-lists-add-" + bulk(1)).contains("relation-lists-add-" + bulk(25))
+                .doesNotContain(bulk(26).toString()).contains("name=\"relationships.lists.offset\" value=\"25\"");
+        var beyond = search(editor, "spells", spell, "lists", "Bulk list", 100).getContentAsString();
+        assertThat(beyond).contains("relation-lists-add-" + bulk(101)).contains("relation-lists-add-" + bulk(105))
+                .doesNotContain(bulk(100).toString()).doesNotContain("relationships.lists.offset");
+        assertThat(search(editor, "spells", spell, "lists", "Member spell list b", 0).getContentAsString())
+                .doesNotContain(extra("m-spell-list-b").toString()).doesNotContain("collections Member spell list b");
+        assertThat(search(editor, "spells", extra("spell-b"), "lists", "zeta", 0).getStatus()).isEqualTo(404);
+        assertThat(search(editor, "spells", spell, "unknown", "zeta", 0).getStatus()).isEqualTo(422);
+
+        long before = revision("torg_spell", spell);
+        var fallback = post(editor, BASE + "spells/" + spell + "/relations", "revision", revision(page),
+                "values.castingTime", "Draft time", "relationships.lists.q", "zeta");
+        assertThat(fallback.getStatus()).isEqualTo(200);
+        assertThat(fallback.getContentAsString()).contains("relation-lists-add-" + zeta).contains("value=\"Draft time\"")
+                .contains("value=\"zeta\"").doesNotContain("relation-lists-add-" + bulk(1));
+        assertThat(revision("torg_spell", spell)).isEqualTo(before);
+
+        var rejected = save(editor, "spells", spell, revision(page), "relationships.lists.add", zeta.toString(),
+                "relationships.lists.add", UUID.randomUUID().toString());
+        assertThat(rejected.getStatus()).isEqualTo(422);
+        assertThat(rejected.getContentAsString()).containsPattern("id=\"relation-lists-add-" + zeta + "\"\\s+checked")
+                .contains("collections Member spell list zeta");
+        assertThat(save(editor, "spells", spell, revision(page), "relationships.lists.add", zeta.toString())
+                .getStatus()).isEqualTo(303);
+        assertThat(members("torg_spell_list_entries", "spell_id", zeta)).containsExactly(spell);
+        assertThat(open(editor, "spells", spell).getContentAsString()).contains("relation-lists-remove-" + zeta);
+    }
+
+    @Test
+    void spellsMiraclesAndPowersSelectSeveralEditableListsAndKeepHiddenOnes() throws Exception {
+        var editor = aOnly("collections-a-member-lists");
+        for (String type : List.of("spell", "miracle", "power")) {
+            UUID member = extra("m-" + type);
+            UUID listA = extra("m-" + type + "-list-a");
+            UUID listA2 = extra("m-" + type + "-list-a2");
+            UUID listA3 = extra("m-" + type + "-list-a3");
+            UUID listB = extra("m-" + type + "-list-b");
+            String table = "torg_" + type + "_list";
+            String entries = table + "_entries";
+            String column = type + "_id";
+            List<Long> revisions = List.of(revision("torg_" + type, member), revision(table, listA),
+                    revision(table, listA2), revision(table, listA3), revision(table, listB));
+
+            var page = open(editor, type + "s", member);
+            assertThat(page.getContentAsString()).as(type).contains("relation-lists-remove-" + listA)
+                    .doesNotContain(listB.toString()).doesNotContain("collections Member " + type + " list b");
+            assertThat(search(editor, type + "s", member, "lists", "Member " + type + " list", 0).getContentAsString())
+                    .as(type).contains("relation-lists-add-" + listA2).contains("relation-lists-add-" + listA3)
+                    .doesNotContain("relation-lists-add-" + listA).doesNotContain(listB.toString());
+            var saved = save(editor, type + "s", member, revision(page), "relationships.lists.add", listA2.toString(),
+                    "relationships.lists.add", listA3.toString(), "relationships.lists.remove", listA.toString());
+            assertThat(saved.getStatus()).as(type).isEqualTo(303);
+            assertThat(members(entries, column, listA)).as(type).isEmpty();
+            assertThat(members(entries, column, listA2)).as(type).endsWith(member).hasSize(2);
+            assertThat(members(entries, column, listA3)).as(type).containsExactly(member);
+            assertThat(members(entries, column, listB)).as(type).contains(member);
+            assertThat(List.of(revision("torg_" + type, member), revision(table, listA), revision(table, listA2),
+                    revision(table, listA3), revision(table, listB))).as(type).containsExactly(revisions.get(0) + 1,
+                    revisions.get(1) + 1, revisions.get(2) + 1, revisions.get(3) + 1, revisions.get(4));
+            assertThat(auditActions(listA2)).as(type).containsExactly("relate");
+            assertThat(auditActions(member)).as(type).containsExactly("update");
+            assertThat(open(editor, type + "s", member).getContentAsString()).as(type)
+                    .contains("relation-lists-remove-" + listA2).contains("relation-lists-remove-" + listA3)
+                    .doesNotContain("relation-lists-remove-" + listA).doesNotContain(listB.toString());
+
+            var duplicate = save(editor, type + "s", member, revision(open(editor, type + "s", member)),
+                    "relationships.lists.add", listA2.toString());
+            assertThat(duplicate.getStatus()).as(type).isEqualTo(422);
+            assertThat(duplicate.getContentAsString()).as(type).contains("already a member");
+            var hidden = save(editor, type + "s", member, revision(open(editor, type + "s", member)),
+                    "relationships.lists.remove", listB.toString());
+            assertThat(issues(hidden)).as(type).containsExactly("lists: " + UNAVAILABLE);
+            assertThat(members(entries, column, listB)).as(type).contains(member);
+        }
+    }
+
+    @Test
+    void readableButNotEditableListsAreShownReadOnlyAndPreserved() throws Exception {
+        UUID spell = extra("r-spell");
+        UUID listB = extra("m-spell-list-b");
+        long listRevision = revision("torg_spell_list", listB);
+        var editor = readOnlyB("collections-b-read-only-lists");
+        var page = open(editor, "spells", spell);
+        assertThat(page.getContentAsString()).contains("relation-lists-member-" + listB)
+                .contains("collections Member spell list b").doesNotContain("relation-lists-remove-" + listB);
+        assertThat(search(editor, "spells", spell, "lists", "Member spell list", 0).getContentAsString())
+                .contains("relation-lists-add-" + extra("m-spell-list-a")).doesNotContain("relation-lists-add-" + listB);
+
+        var removal = save(editor, "spells", spell, revision(page), "relationships.lists.remove", listB.toString());
+        assertThat(removal.getStatus()).isEqualTo(422);
+        assertThat(issues(removal)).containsExactly("lists: " + UNAVAILABLE);
+        var added = save(editor, "spells", spell, revision(page), "relationships.lists.add",
+                extra("m-spell-list-zeta").toString());
+        assertThat(added.getStatus()).isEqualTo(303);
+        assertThat(members("torg_spell_list_entries", "spell_id", listB)).contains(spell);
+        assertThat(revision("torg_spell_list", listB)).isEqualTo(listRevision);
+    }
+
+    @Test
+    void perksChooseExactlyOneEditableGroup() throws Exception {
+        UUID perk = extra("m-perk");
+        UUID groupA = extra("m-group-a");
+        UUID groupA2 = extra("m-group-a2");
+        UUID groupB = extra("m-group-b");
+        List<Long> revisions = List.of(revision("torg_perk", perk), revision("torg_perk_group", groupA),
+                revision("torg_perk_group", groupA2));
+        var editor = aOnly("collections-a-perk-group");
+        var page = open(editor, "perks", perk);
+        assertThat(page.getContentAsString()).contains("relation-group-remove-" + groupA)
+                .contains("type=\"radio\"").doesNotContain("collections Member group b")
+                .doesNotContain("name=\"values.group\"");
+        assertThat(search(editor, "perks", perk, "group", "Member group", 0).getContentAsString())
+                .contains("relation-group-add-" + groupA2).doesNotContain("relation-group-add-" + groupA)
+                .doesNotContain(groupB.toString());
+        var two = save(editor, "perks", perk, revision(page), "relationships.group.add", groupA2.toString(),
+                "relationships.group.add", groupA.toString());
+        assertThat(two.getStatus()).isEqualTo(422);
+        assertThat(two.getContentAsString()).contains("Choose at most one");
+        assertThat(save(editor, "perks", perk, revision(page), "relationships.group.add", groupA2.toString())
+                .getStatus()).isEqualTo(303);
+        assertThat(perkGroup(perk)).isEqualTo(SUITE + "-member-group-a2");
+        assertThat(List.of(revision("torg_perk", perk), revision("torg_perk_group", groupA),
+                revision("torg_perk_group", groupA2))).containsExactly(revisions.get(0) + 1, revisions.get(1) + 1,
+                revisions.get(2) + 1);
+        assertThat(auditActions(groupA)).containsExactly("relate");
+        assertThat(auditActions(groupA2)).containsExactly("relate");
+        assertThat(products("torg_perk_products", "perk_id", perk)).containsExactly(A);
+        assertThat(reader("/groups/" + SUITE + "-member-group-a2", A_OWNER).getContentAsString())
+                .contains("collections Member perk");
+        assertThat(save(editor, "perks", perk, revision(open(editor, "perks", perk)), "relationships.group.remove",
+                groupA2.toString()).getStatus()).isEqualTo(303);
+        assertThat(perkGroup(perk)).isNull();
+
+        UUID inB = extra("m-perk-in-b");
+        var hidden = open(editor, "perks", inB);
+        assertThat(hidden.getContentAsString()).doesNotContain(groupB.toString()).doesNotContain("collections Member group b")
+                .doesNotContain("relation-group-add-" + groupA2);
+        var moved = save(editor, "perks", inB, revision(hidden), "relationships.group.add", groupA2.toString());
+        assertThat(issues(moved)).containsExactly("group: " + UNAVAILABLE);
+        assertThat(moved.getContentAsString()).doesNotContain("collections Member group b");
+        var readOnly = readOnlyB("collections-b-read-only-group");
+        var shown = open(readOnly, "perks", inB);
+        assertThat(shown.getContentAsString()).contains("relation-group-member-" + groupB)
+                .contains("collections Member group b").doesNotContain("relation-group-remove-" + groupB);
+        assertThat(issues(save(readOnly, "perks", inB, revision(shown), "relationships.group.remove", groupB.toString())))
+                .containsExactly("group: " + UNAVAILABLE);
+        assertThat(perkGroup(inB)).isEqualTo(SUITE + "-member-group-b");
+    }
+
+    @Test
+    void aChangedListRejectsTheMemberSaveWithoutPartialChanges() throws Exception {
+        var editor = aOnly("collections-list-conflict");
+        UUID spell = extra("c-spell");
+        UUID list = extra("m-spell-list-a3");
+        var page = open(editor, "spells", spell);
+        assertThat(save(editor, "spells", spell, revision(page), "values.range", "Changed range").getStatus())
+                .isEqualTo(303);
+        long listRevision = revision("torg_spell_list", list);
+        long spellRevision = revision("torg_spell", spell);
+        var stale = save(editor, "spells", spell, revision(page), "relationships.lists.add", list.toString());
+        assertThat(stale.getStatus()).isEqualTo(412);
+        assertThat(members("torg_spell_list_entries", "spell_id", list)).doesNotContain(spell);
+        assertThat(revision("torg_spell_list", list)).isEqualTo(listRevision);
+
+        UUID actor = identities.resolveActive(issuer(), "collections-list-conflict", null).orElseThrow();
+        int audits = auditActions(list).size();
+        var proposed = new Spell(spell, "collections Conflict spell", null, Set.of(A), null, Map.of(), null, null,
+                "Conflicting range", null, "Member.", null);
+        var relations = new EditorialCatalogWritePort.Relations(
+                Map.of("lists", new EditorialCatalogWritePort.Membership(List.of(list), Set.of())),
+                List.of(new EditorialCatalogWritePort.Guard(CatalogArea.SPELL_LIST, list, listRevision + 1)));
+        assertThatThrownBy(() -> writer.update(CatalogArea.SPELL, proposed, spellRevision, relations, actor))
+                .isInstanceOf(EditorialCatalogWritePort.RelatedConflictException.class);
+        assertThat(revision("torg_spell", spell)).isEqualTo(spellRevision);
+        assertThat(revision("torg_spell_list", list)).isEqualTo(listRevision);
+        assertThat(members("torg_spell_list_entries", "spell_id", list)).doesNotContain(spell);
+        assertThat(auditActions(list)).hasSize(audits);
+        String range = transactions.execute(tx -> (String) entities.createNativeQuery(
+                "SELECT range FROM torg_spell WHERE id = :id", String.class).setParameter("id", spell).getSingleResult());
+        assertThat(range).isEqualTo("Changed range");
+    }
+
     /**
      * A named list of the membership matrix.
      * @param area admin area
@@ -310,6 +516,27 @@ class EditorialCollectionIT extends EditorialTestSupport {
 
     private static String label(Collection list) {
         return Character.toUpperCase(list.prefix().charAt(0)) + list.prefix().substring(1);
+    }
+
+    private static UUID bulk(int number) {
+        return fixtureId(SUITE, "bulk-" + number);
+    }
+
+    /** An A editor who may also read, but not edit, the B publication. */
+    private MockHttpSession readOnlyB(String subject) throws Exception {
+        IDP.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo("/token")).atPriority(1)
+                .withRequestBody(containing("response_mode=permissions"))
+                .willReturn(okJson("[{\"rsid\":\"" + resourceId(SUITE, 1) + "\",\"scopes\":[\"" + READ + "\",\""
+                        + WRITE + "\"]},{\"rsid\":\"" + resourceId(SUITE, 2) + "\",\"scopes\":[\"" + READ + "\"]}]")));
+        return aAndB(subject);
+    }
+
+    /** The htmx relationship search of a record's field. */
+    private MockHttpServletResponse search(MockHttpSession session, String area, UUID record, String field,
+                                           String query, int offset) throws Exception {
+        return mvc.perform(get(BASE + area + "/relations/" + field).session(session).header("HX-Request", "true")
+                .param("record", record.toString()).param("relationships." + field + ".q", query)
+                .param("relationships." + field + ".offset", String.valueOf(offset))).andReturn().getResponse();
     }
 
     private MockHttpServletResponse open(MockHttpSession session, String area, UUID id) throws Exception {

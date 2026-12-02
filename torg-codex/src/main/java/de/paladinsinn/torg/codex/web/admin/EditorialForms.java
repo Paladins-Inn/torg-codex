@@ -22,15 +22,18 @@ import java.util.UUID;
  * values, so omitted fields keep their saved state; repeated fields and rows carry a hidden marker so that an
  * emptied list is submitted as such. Submitted values of read-only fields are forwarded too, so the shared rules
  * reject them exactly as on the API. Browser line breaks are normalized to the stored form. Relationship fields are
- * submitted as explicit UUID deltas ({@code relationships.<field>.add} and {@code .remove}); the form only shows
- * members the editor may change, so hidden members are never serialized and stay unchanged.
+ * submitted as explicit UUID deltas ({@code relationships.<field>.add} and {@code .remove}); the form shows the
+ * members the editor may read, with remove controls only for editable ones, so hidden members are never serialized
+ * and stay unchanged. The search controls ({@code .q} and {@code .offset}) are never part of a change.
  */
 final class EditorialForms {
     static final String VALUES = "values.";
     static final String RELATIONSHIPS = "relationships.";
     static final String REVISION = "revision";
+    static final String ADD = ".add";
+    static final String QUERY = ".q";
+    static final String OFFSET = ".offset";
     private static final String TRUE = "true";
-    private static final String ADD = ".add";
     private static final String REMOVE = ".remove";
 
     private EditorialForms() {
@@ -66,13 +69,19 @@ final class EditorialForms {
         Map<String, EditorialCatalog.RelationDelta> relationships = new LinkedHashMap<>();
         for (Field field : fields) {
             String name = RELATIONSHIPS + field.key();
-            List<String> add = form.getOrDefault(name + ADD, List.of());
-            List<String> remove = form.getOrDefault(name + REMOVE, List.of());
+            List<String> add = filled(form.get(name + ADD));
+            List<String> remove = filled(form.get(name + REMOVE));
             if (field.relationship() && (!add.isEmpty() || !remove.isEmpty())) {
                 relationships.put(field.key(), new EditorialCatalog.RelationDelta(ids(field, add), ids(field, remove)));
             }
         }
         return new EditorialCatalog.Change(values, relationships);
+    }
+
+    /** Submitted values without blanks, such as the "keep the current group" choice. */
+    static List<String> filled(List<String> submitted) {
+        return submitted == null ? List.of() : submitted.stream().filter(value -> value != null && !value.isBlank())
+                .map(String::strip).toList();
     }
 
     private static Set<UUID> ids(Field field, List<String> submitted) {
@@ -131,7 +140,7 @@ final class EditorialForms {
      * @param saved saved typed values; empty on creation
      * @param draft submitted form, or {@code null}
      * @param assignable assignable publications as options (Codex ID and title)
-     * @param relations eligible additions per relationship field
+     * @param relations search state per editable relationship field
      * @return the controls
      */
     static List<EditorialViews.Input> inputs(List<Field> fields, Map<String, Object> saved,
@@ -176,29 +185,29 @@ final class EditorialForms {
         return inputs;
     }
 
-    /** Current editable members with removal marks and the eligible additions, retaining a submitted draft. */
+    /**
+     * Current readable members with removal marks for editable ones, the server-side search page and the draft's
+     * selections, retaining a submitted draft.
+     */
     private static EditorialViews.Input relationship(Field field, Object value, MultiValueMap<String, String> draft,
                                                      EditorialViews.Choices choices) {
         String name = RELATIONSHIPS + field.key();
-        Set<String> removed = draft == null ? Set.of() : Set.copyOf(draft.getOrDefault(name + REMOVE, List.of()));
-        Set<String> added = draft == null ? Set.of() : Set.copyOf(draft.getOrDefault(name + ADD, List.of()));
-        List<EditorialViews.Option> members = new ArrayList<>();
+        Set<String> removed = draft == null ? Set.of() : Set.copyOf(filled(draft.get(name + REMOVE)));
+        List<EditorialViews.Member> members = new ArrayList<>();
         if (value instanceof List<?> list) {
             for (Object item : list) {
                 if (item instanceof Map<?, ?> member) {
                     String memberId = String.valueOf(member.get("id"));
-                    members.add(new EditorialViews.Option(memberId, String.valueOf(member.get("name")),
-                            removed.contains(memberId)));
+                    members.add(new EditorialViews.Member(memberId, String.valueOf(member.get("name")),
+                            removed.contains(memberId), Boolean.TRUE.equals(member.get("editable"))));
                 }
             }
         }
-        var available = choices == null ? new EditorialViews.Choices(List.of(), false) : choices;
-        List<EditorialViews.Option> options = available.options().stream().map(option -> new EditorialViews.Option(
-                option.value(), option.label(), added.contains(option.value()))).toList();
+        var available = Objects.requireNonNull(choices, "relationship choices");
+        String query = draft == null ? null : draft.getFirst(name + QUERY);
         return EditorialViews.Input.builder().kind("relationship").name(name).id("relation-" + field.key())
-                .label(field.label()).members(members).options(options)
-                .value(available.more() ? "Only the first " + options.size() + " eligible records are offered." : null)
-                .build();
+                .label(field.label()).relation(new EditorialViews.Relation(available.results(), members,
+                        available.selected(), query)).build();
     }
 
     private static String kind(Field field) {

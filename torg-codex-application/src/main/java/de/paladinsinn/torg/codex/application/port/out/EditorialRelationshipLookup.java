@@ -1,5 +1,7 @@
 package de.paladinsinn.torg.codex.application.port.out;
 
+import de.paladinsinn.torg.codex.domain.catalog.CatalogArea;
+
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -22,4 +24,13 @@ public interface EditorialRelationshipLookup {
 
     /** Perks referenced by stored unlocking-perk values (canonical reader slugs), keyed by value. */
     Map<String, UUID> unlockingPerks(Set<String> values);
+
+    /**
+     * UUIDs of the spell, miracle or power lists that contain a member.
+     *
+     * @param listArea {@link CatalogArea#SPELL_LIST}, {@link CatalogArea#MIRACLE_LIST} or {@link CatalogArea#POWER_LIST}
+     * @param member UUID of a spell, miracle or power
+     * @return the containing lists
+     */
+    Set<UUID> lists(CatalogArea listArea, UUID member);
 }

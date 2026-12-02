@@ -421,7 +421,9 @@ class EditorialFields {
 	{field} {static} ~CLEARANCE : String
 	{field} {static} ~CODEX_ID : String
 	{field} {static} ~COSMS : String
+	{field} {static} ~GROUP : String
 	{field} {static} -IDENTIFIER : Pattern
+	{field} {static} ~LISTS : String
 	{field} {static} -MAX_IDENTIFIER_LENGTH : int
 	{field} {static} ~NAME : String
 	{field} {static} -NEW_RECORD : UUID
@@ -541,6 +543,7 @@ interface EditorialReferenceLookup {
 interface EditorialRelationshipLookup {
 	{method}  {abstract} +groupMembers ( groupSlug : String ) : Set
 	{method}  {abstract} +groups ( groupValue : String ) : Set
+	{method}  {abstract} +lists ( listArea : CatalogArea , member : UUID ) : Set
 	{method}  {abstract} +perkGroups ( perks : Set ) : Map
 	{method}  {abstract} +unlockingPerks ( values : Set ) : Map
 }
@@ -548,10 +551,12 @@ interface EditorialRelationshipLookup {
 
 class EditorialRelationships {
 	{field} {static} -BY_NAME : Comparator
+	{field} {static} -EDITABLE : String
 	{field} {static} -ID : String
 	{field} {static} -NAME : String
 	{method} -check ( prop : Prop , id : UUID , grants : Grants , problems : Set , guards : Map ) : Optional
 	{method} ~choices ( prop : Prop , saved : CatalogEntry , query : ChoiceQuery , write : Grants , read : Grants ) : Page
+	{method}  {static} -guarded ( prop : Prop ) : boolean
 	{method}  {static} -ordered ( prop : Prop ) : boolean
 	{method} ~prepare ( area : CatalogArea , saved : CatalogEntry , deltas : Map , grants : Grants , issues : List ) : Relations
 	{method} -previous ( prop : Prop , perk : Perk , grants : Grants , problems : Set , guards : Map ) : void
@@ -559,8 +564,8 @@ class EditorialRelationships {
 	{method} -stored ( prop : Prop , entry : CatalogEntry ) : List
 	{method}  {static} -target ( prop : Prop ) : CatalogArea
 	{method}  {static} -unavailable ( prop : Prop ) : Issue
-	{method}  {static} -value ( member : CatalogEntry ) : Map
-	{method} ~values ( entry : CatalogEntry ) : Map
+	{method}  {static} -value ( member : CatalogEntry , editable : boolean ) : Map
+	{method} ~values ( entry : CatalogEntry , write : Grants ) : Map
 }
 
 

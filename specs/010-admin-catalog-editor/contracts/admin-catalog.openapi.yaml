@@ -115,7 +115,10 @@ paths:
           name: field
           description: |
             Field identifier, required for relationship lookups. For relationship fields the results are the
-            eligible typed targets not yet related to the record, checked for the caller's scope before paging.
+            eligible typed targets not yet related to the record that the caller may edit, checked for the caller's
+            scope before paging and searchable by name (`q`) over all of them. This includes the member-side
+            fields `lists` (spells, miracles, powers) and `group` (perks); a perk whose current group the caller
+            cannot edit is offered no group.
           schema: { type: string }
         - $ref: '#/components/parameters/Search'
         - $ref: '#/components/parameters/Offset'
@@ -280,8 +283,10 @@ components:
           type: object
           description: |
             Current typed values, including complete Markdown strings; see fields descriptors.
-            Relationship fields list only the current members the caller may edit, as RelationMember objects
-            (list members in their stored order, perks by name); hidden members are omitted, never removed.
+            Relationship fields are arrays of RelationMember objects listing the related records the caller may
+            read (list members in their stored order, everything else by name); `editable` tells whether the
+            caller may remove them. Hidden ones are omitted and never removed. Single-valued relationships
+            (`repeated: false`, such as the `group` of a perk) hold at most one entry.
           additionalProperties: true
     Field:
       type: object
@@ -303,13 +308,19 @@ components:
         relationship:
           type: boolean
           default: false
-          description: Collection relationship changed only through a RelationDelta under Change.relationships.
+          description: |
+            Collection relationship changed only through a RelationDelta under Change.relationships: on the
+            collection (`perks`, `spells`, `miracles`, `powers`, `unlockingPerks`) or on the member (`lists` of
+            spells, miracles and powers; `group` of perks, not repeated).
     RelationMember:
       type: object
-      required: [id, name]
+      required: [id, name, editable]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
+        editable:
+          type: boolean
+          description: Whether the caller may remove the relationship; read-only ones are kept unchanged.
     Change:
       type: object
       additionalProperties: false
@@ -329,6 +340,10 @@ components:
         Members to add and remove by UUID; unnamed members, including hidden ones, stay unchanged.
         Every named record must exist in the field's target area and be editable by the caller;
         moving a perk into a group also requires its previous group. Added list members are appended.
+        On the member side, `lists` adds the record to or removes it from the named lists, and `group`
+        moves a perk into at most one added group (issue code `single` otherwise) or out of a removed one.
+        The edited record and every changed list or group advance their revisions in one transaction;
+        a concurrent change of one of them is a 409 conflict and writes nothing.
       properties:
         add:
           type: array

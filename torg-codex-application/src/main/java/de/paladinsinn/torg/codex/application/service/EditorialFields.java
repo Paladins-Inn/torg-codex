@@ -47,9 +47,10 @@ import static de.paladinsinn.torg.codex.application.service.EditorialCodecs.leaf
 /**
  * Allowlisted, typed editorial field descriptors of all 17 catalog categories and the conversion between domain
  * records and editorial values. Omitted values keep the saved state; equivalent submissions are no change, so
- * untouched legacy source is preserved byte for byte. Collection memberships (list members, the perks of a group
- * and unlocking perks) are relationship fields: they change only through UUID deltas validated by
- * {@link EditorialRelationships}, and their values list only the members the caller may edit.
+ * untouched legacy source is preserved byte for byte. Collection memberships are relationship fields on both
+ * sides: list members, the perks of a group and unlocking perks on the collection, and the named lists of a spell,
+ * miracle or power and the single group of a perk on the member (FR-019). They change only through UUID deltas
+ * validated by {@link EditorialRelationships}, and their values list only the members the caller may read.
  */
 public final class EditorialFields {
     static final String NAME = "name";
@@ -61,6 +62,8 @@ public final class EditorialFields {
     static final String TEXT = "text";
     static final String PERKS = "perks";
     static final String UNLOCKING_PERKS = "unlockingPerks";
+    static final String LISTS = "lists";
+    static final String GROUP = "group";
     private static final UUID NEW_RECORD = new UUID(0L, 0L);
     private static final Pattern IDENTIFIER = Pattern.compile("[a-z0-9]+(-[a-z0-9]+)*");
     private static final int MAX_IDENTIFIER_LENGTH = 128;
@@ -453,12 +456,12 @@ public final class EditorialFields {
         return new Category(props(common(true),
                 prop("contradiction", "Contradiction", EditorialCodecs.bool(), e -> ((Perk) e).contradiction()),
                 cosms(),
-                new Prop("group", "Perk group", EditorialCodecs.text(Kind.TEXT), false, Access.NEVER, null,
-                        e -> ((Perk) e).group()),
+                new Prop(GROUP, "Perk group", EditorialCodecs.reference(), false, Access.RELATION,
+                        CatalogArea.PERK_GROUP.slug(), e -> ((Perk) e).group()),
                 markdown("prerequisites", "Prerequisites", e -> ((Perk) e).prerequisites()),
                 markdown(TEXT, "Text", e -> ((Perk) e).text())),
                 v -> new Perk(v.id(), v.text(NAME), v.clearance(), set(v, PUBLICATIONS), v.flag("contradiction"),
-                        set(v, COSMS), v.text("group"), v.text("prerequisites"), v.text(TEXT), v.slugSeed()));
+                        set(v, COSMS), v.text(GROUP), v.text("prerequisites"), v.text(TEXT), v.slugSeed()));
     }
 
     private static Category perkGroup() {
@@ -482,7 +485,8 @@ public final class EditorialFields {
         return new Category(props(casting(e -> ((Spell) e).axiom(), e -> ((Spell) e).requiredSkills(),
                         e -> ((Spell) e).castingTime(), e -> ((Spell) e).dn(), e -> ((Spell) e).range(),
                         e -> ((Spell) e).duration()),
-                markdown(TEXT, "Text", e -> ((Spell) e).text())),
+                markdown(TEXT, "Text", e -> ((Spell) e).text()),
+                relation(LISTS, "Spell lists", CatalogArea.SPELL_LIST, e -> Set.of())),
                 v -> new Spell(v.id(), v.text(NAME), v.clearance(), set(v, PUBLICATIONS), v.text("axiom"),
                         v.get("requiredSkills"), v.text("castingTime"), v.<DifficultyNumber>get("dn"), v.text("range"),
                         v.text("duration"), v.text(TEXT), v.slugSeed()));
@@ -492,7 +496,8 @@ public final class EditorialFields {
         return new Category(props(casting(e -> ((Miracle) e).axiom(), e -> ((Miracle) e).requiredSkills(),
                         e -> ((Miracle) e).castingTime(), e -> ((Miracle) e).dn(), e -> ((Miracle) e).range(),
                         e -> ((Miracle) e).duration()),
-                markdown(TEXT, "Text", e -> ((Miracle) e).text())),
+                markdown(TEXT, "Text", e -> ((Miracle) e).text()),
+                relation(LISTS, "Miracle lists", CatalogArea.MIRACLE_LIST, e -> Set.of())),
                 v -> new Miracle(v.id(), v.text(NAME), v.clearance(), set(v, PUBLICATIONS), v.text("axiom"),
                         v.get("requiredSkills"), v.text("castingTime"), v.<DifficultyNumber>get("dn"), v.text("range"),
                         v.text("duration"), v.text(TEXT), v.slugSeed()));
@@ -504,7 +509,8 @@ public final class EditorialFields {
                         e -> ((Power) e).duration()),
                 markdown(TEXT, "Text", e -> ((Power) e).text()),
                 markdown("enhancements", "Enhancements", e -> ((Power) e).enhancements()),
-                markdown("limitations", "Limitations", e -> ((Power) e).limitations())),
+                markdown("limitations", "Limitations", e -> ((Power) e).limitations()),
+                relation(LISTS, "Power lists", CatalogArea.POWER_LIST, e -> Set.of())),
                 v -> new Power(v.id(), v.text(NAME), v.clearance(), set(v, PUBLICATIONS), v.text("axiom"),
                         v.get("requiredSkills"), v.text("castingTime"), v.<DifficultyNumber>get("dn"), v.text("range"),
                         v.text("duration"), v.text(TEXT), v.text("enhancements"), v.text("limitations"), v.slugSeed()));

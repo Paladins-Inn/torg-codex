@@ -365,14 +365,19 @@ class JpaEditorialReferenceAdapter {
 
 class JpaEditorialRelationships {
 	{field} {static} -GROUP : String
+	{field} {static} -LISTS : String
 	{field} {static} -PERKS : String
 	{field} {static} -RELATE_ACTION : String
 	{field} {static} -UNLOCKING_PERKS : String
 	{field} -entities : EntityManager
 	{method} +apply ( collection : Object , relations : Relations ) : void
+	{method} -group ( perk : Perk , membership : Membership ) : void
 	{method} +groupMembers ( groupSlug : String ) : Set
 	{method} +groups ( groupValue : String ) : Set
 	{method} +guard ( guards : List , actor : UUID ) : void
+	{method} -list ( type : Class , id : UUID ) : Object
+	{method} +lists ( listArea : CatalogArea , member : UUID ) : Set
+	{method} -lists ( member : Object , membership : Membership ) : void
 	{method}  {static} -members ( members : List , membership : Membership ) : void
 	{method}  {static} -membersOf ( collection : Object ) : List
 	{method} -perk ( id : UUID ) : Perk

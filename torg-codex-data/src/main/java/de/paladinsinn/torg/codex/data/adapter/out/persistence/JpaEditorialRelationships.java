@@ -5,11 +5,16 @@ import de.paladinsinn.torg.codex.application.port.out.EditorialCatalogWritePort.
 import de.paladinsinn.torg.codex.application.port.out.EditorialCatalogWritePort.RelatedConflictException;
 import de.paladinsinn.torg.codex.application.port.out.EditorialCatalogWritePort.Relations;
 import de.paladinsinn.torg.codex.application.port.out.EditorialRelationshipLookup;
+import de.paladinsinn.torg.codex.data.model.Miracle;
 import de.paladinsinn.torg.codex.data.model.MiracleList;
 import de.paladinsinn.torg.codex.data.model.Perk;
 import de.paladinsinn.torg.codex.data.model.PerkGroup;
+import de.paladinsinn.torg.codex.data.model.Power;
 import de.paladinsinn.torg.codex.data.model.PowerList;
+import de.paladinsinn.torg.codex.data.model.Spell;
 import de.paladinsinn.torg.codex.data.model.SpellList;
+import de.paladinsinn.torg.codex.data.model.TorgEntity;
+import de.paladinsinn.torg.codex.domain.catalog.CatalogArea;
 import de.paladinsinn.torg.codex.domain.catalog.CatalogSlugs;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
@@ -27,8 +32,9 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * JPA implementation of the collection relationships (T034): perk-group membership through
- * {@code torg_perk.perk_group}, ordered list members and the slug sets of unlocking perks (ADR-018). Reads return
+ * JPA implementation of the collection relationships (T034, T060): perk-group membership through
+ * {@code torg_perk.perk_group}, ordered list members and the slug sets of unlocking perks (ADR-018), changed from
+ * the collection or from the member (the lists of a spell, miracle or power and the group of a perk). Reads return
  * identities only. Writes run inside the editorial writer's transaction: related records are compared and
  * advanced first and audited with the {@code relate} action, then only the named members change. Hidden members,
  * member products and every other field stay untouched; any failure rolls the whole save back.
@@ -40,6 +46,7 @@ public class JpaEditorialRelationships implements EditorialRelationshipLookup {
     private static final String PERKS = "perks";
     private static final String UNLOCKING_PERKS = "unlockingPerks";
     private static final String GROUP = "group";
+    private static final String LISTS = "lists";
     private final EntityManager entities;
     private final JpaEditorialAuditAdapter audit;
 
@@ -92,6 +99,20 @@ public class JpaEditorialRelationships implements EditorialRelationshipLookup {
         return resolved;
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Set<UUID> lists(CatalogArea listArea, UUID member) {
+        String members = switch (listArea) {
+            case SPELL_LIST -> "spells";
+            case MIRACLE_LIST -> "miracles";
+            case POWER_LIST -> "powers";
+            default -> throw new IllegalArgumentException("No named list area " + listArea);
+        };
+        return Set.copyOf(entities.createQuery("SELECT DISTINCT l.id FROM " + JpaEditorialCatalogWriter.entity(listArea)
+                + " l JOIN l." + members + " m WHERE m = :member", UUID.class).setParameter("member", member)
+                .getResultList());
+    }
+
     /**
      * Compares and advances the revisions of the related records a save touches and audits each of them. Must run
      * before any of them is loaded in the transaction.
@@ -115,9 +136,9 @@ public class JpaEditorialRelationships implements EditorialRelationshipLookup {
     }
 
     /**
-     * Applies the membership deltas to a managed collection entity whose slug seed is already final.
+     * Applies the membership deltas to a managed entity whose identity and slug seed are already final.
      *
-     * @param collection the managed perk group or list
+     * @param collection the managed perk group or list, or the managed spell, miracle, power or perk on the member side
      * @param relations the authorized relationship changes
      */
     @Transactional(propagation = Propagation.MANDATORY)
@@ -125,6 +146,10 @@ public class JpaEditorialRelationships implements EditorialRelationshipLookup {
         relations.memberships().forEach((field, membership) -> {
             if (collection instanceof PerkGroup group && PERKS.equals(field)) {
                 perks(group, membership);
+            } else if (collection instanceof Perk perk && GROUP.equals(field)) {
+                group(perk, membership);
+            } else if (LISTS.equals(field)) {
+                lists(collection, membership);
             } else if (UNLOCKING_PERKS.equals(field)) {
                 unlocking(unlockingOf(collection), membership);
             } else {
@@ -153,6 +178,45 @@ public class JpaEditorialRelationships implements EditorialRelationshipLookup {
 
     private static UnsupportedOperationException unsupported(Object collection) {
         return new UnsupportedOperationException("No relationship of " + collection.getClass().getSimpleName());
+    }
+
+    /** Moves the perk into the added group, or out of its group when the group is only removed. */
+    private void group(Perk perk, Membership membership) {
+        if (!membership.add().isEmpty()) {
+            PerkGroup group = entities.find(PerkGroup.class, membership.add().getFirst());
+            if (group == null) {
+                throw new RelatedConflictException();
+            }
+            perk.setGroup(CatalogSlugs.normalize(CatalogSlugs.seedOrName(group.getSlugSeed(), group.getName())));
+        } else if (!membership.remove().isEmpty()) {
+            perk.setGroup(null);
+        }
+    }
+
+    /** Appends the member to the added lists and removes it from the removed ones, keeping every other entry. */
+    private void lists(Object member, Membership membership) {
+        Class<?> type = switch (member) {
+            case Spell ignored -> SpellList.class;
+            case Miracle ignored -> MiracleList.class;
+            case Power ignored -> PowerList.class;
+            default -> throw unsupported(member);
+        };
+        UUID id = ((TorgEntity) member).getId();
+        membership.add().forEach(list -> {
+            List<UUID> members = membersOf(list(type, list));
+            if (!members.contains(id)) {
+                members.add(id);
+            }
+        });
+        membership.remove().forEach(list -> membersOf(list(type, list)).removeIf(id::equals));
+    }
+
+    private Object list(Class<?> type, UUID id) {
+        Object list = entities.find(type, id);
+        if (list == null) {
+            throw new RelatedConflictException();
+        }
+        return list;
     }
 
     /** Moves the added perks into the group and takes the removed ones out of any group; nothing else changes. */

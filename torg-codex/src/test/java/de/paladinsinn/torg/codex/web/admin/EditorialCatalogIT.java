@@ -465,7 +465,7 @@ class EditorialCatalogIT extends EditorialTestSupport {
         cases.add(new AreaCase("perks", form("values.name", p + "perk", "values.publications", A,
                 "values.contradiction", "false", "values.contradiction", "true", "values.cosms", "", "values.cosms", cosm,
                 "values.prerequisites", "Novice", "values.text", "Perk."),
-                expected("contradiction", true, "cosms", List.of(cosm), "prerequisites", "Novice", "group", null),
+                expected("contradiction", true, "cosms", List.of(cosm), "prerequisites", "Novice", "group", List.of()),
                 form("values.prerequisites", "Veteran"), expected("prerequisites", "Veteran")));
         cases.add(new AreaCase("groups", form("values.name", p + "group", "values.publications", A,
                 "values.text", "Group.", "values.infos", "Infos."), expected("infos", "Infos."),

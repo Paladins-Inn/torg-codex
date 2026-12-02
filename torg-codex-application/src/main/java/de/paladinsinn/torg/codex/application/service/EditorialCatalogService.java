@@ -35,9 +35,9 @@ import java.util.function.Function;
  * after the field, reference and markup rules accepted the draft. Only editors-in-chief create publications,
  * articles and tags or change storefront identifiers; publication Codex IDs are immutable. Saves go through the
  * transactional {@link EditorialCatalogWritePort}; committed publications are then registered as protected
- * resources, which grants nobody access by itself. Collection memberships change through UUID deltas that
- * {@link EditorialRelationships} validates for the collection and every affected record; they are saved in the
- * same transaction as the collection.
+ * resources, which grants nobody access by itself. Collection memberships change through UUID deltas, on the
+ * collection or on the member (FR-019), that {@link EditorialRelationships} validates for the edited record and
+ * every affected record; they are saved in the same transaction as the edited record.
  */
 @RequiredArgsConstructor
 public final class EditorialCatalogService implements EditorialCatalog {
@@ -297,10 +297,15 @@ public final class EditorialCatalogService implements EditorialCatalog {
         return source(area).detail(id).orElseThrow(EditorialCatalogException::notFound);
     }
 
-    /** The record's values, with the relationship values of {@code members}, typically the stored state. */
+    /**
+     * The record's values, with the relationship values of {@code members}, typically the stored state; related
+     * records are marked editable according to the caller's write grants.
+     */
     private Record record(CatalogEntry entry, CatalogEntry members, long revision) {
         Map<String, Object> values = new java.util.LinkedHashMap<>(EditorialFields.values(entry));
-        values.putAll(relationships.values(members));
+        if (!EditorialFields.relationships(entry.catalogArea()).isEmpty()) {
+            values.putAll(relationships.values(members, permissions.current(EditorialPermissionsPort.Operation.WRITE)));
+        }
         return new Record(new Summary(entry.catalogArea().slug(), entry.id(), entry.name()), revision, values);
     }
 

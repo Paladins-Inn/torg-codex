@@ -60,7 +60,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * nothing unless every touched record is current and in scope. T038: per-operation browser/API parity of field
  * and choice exposure, scope before paging, validation without writes, revision and audit outcomes, target-independent
  * UMA challenges, machine-readable non-interactive errors, and no editor source, credentials or subjects in reader
- * responses or operational logs, with low-cardinality operation telemetry.
+ * responses or operational logs, with low-cardinality operation telemetry. T058 (FR-019): member-side list and
+ * perk-group deltas with the descriptors, values, choices, edit-right checks and revisions of the browser.
  */
 @Sql(scripts = {"/sql/editorial-suite-api.sql", "/sql/editorial-fixture-keys.sql",
         "/sql/editorial-catalog-seed.sql", "/sql/editorial-resource-seed.sql"}, executionPhase = BEFORE_TEST_CLASS)
@@ -127,6 +128,12 @@ class EditorialApiContractIT extends EditorialTestSupport {
 
     private static String aAndB() {
         return scoped("api-a-b", List.of(A, B));
+    }
+
+    /** Edit rights for A and read-only rights for B. */
+    private static String readOnlyB() {
+        return accessToken("api-read-only-b", List.of(editorRole(A), editorRole(B)), List.of(
+                permission(resourceId(SUITE, 1), READ, WRITE), permission(resourceId(SUITE, 2), READ)));
     }
 
     @Test
@@ -337,7 +344,7 @@ class EditorialApiContractIT extends EditorialTestSupport {
                 + "\"publications\":[\"" + A + "\"]}," + delta("spells", List.of(spell(4)), List.of()).substring(1), null));
         var record = values(exchange("GET", lists + "/" + list, Map.of(), chief(), null, null));
         assertThat((List<Map<String, Object>>) record.get("spells")).containsExactly(
-                Map.of("id", spell(4).toString(), "name", "Editorial spell 4"));
+                Map.of("id", spell(4).toString(), "name", "Editorial spell 4", "editable", true));
 
         Map<String, String> spells = Map.of("purpose", "relationship", "field", "spells", "record", list.toString(),
                 "q", "Editorial spell");
@@ -380,6 +387,106 @@ class EditorialApiContractIT extends EditorialTestSupport {
         assertThat(exchange("GET", lists + "/choices", Map.of("purpose", "relationship", "field", "spells",
                 "record", list.toString()), aAndB(), null, null).getContentAsString()).doesNotContain("Plain draft")
                 .doesNotContain("<IF:");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void memberSideListsAndPerkGroupsChangeWithTheRulesOfTheBrowser() throws Exception {
+        String lists = "/api/admin/catalog/spell-lists";
+        UUID member = createdId(exchange("POST", SPELLS, Map.of(), chief(),
+                "{\"values\":{\"name\":\"api Member spell\",\"publications\":[\"" + A + "\"]}}", null));
+        UUID listA = createdId(exchange("POST", lists, Map.of(), chief(), "{\"values\":{\"name\":\"api Member list a\","
+                + "\"publications\":[\"" + A + "\"]}," + delta("spells", List.of(member), List.of()).substring(1), null));
+        UUID listA2 = createdId(exchange("POST", lists, Map.of(), chief(),
+                "{\"values\":{\"name\":\"api Member list a2\",\"publications\":[\"" + A + "\"]}}", null));
+        UUID listB = createdId(exchange("POST", lists, Map.of(), chief(), "{\"values\":{\"name\":\"api Member list b\","
+                + "\"publications\":[\"" + B + "\"]}," + delta("spells", List.of(member), List.of()).substring(1), null));
+        String path = SPELLS + "/" + member;
+
+        assertThat(fields(SPELLS + "/fields", Map.of("record", member.toString()), aOnly()).get("lists"))
+                .containsEntry("kind", "reference").containsEntry("repeated", true).containsEntry("mutable", true)
+                .containsEntry("relationship", true).containsEntry("targetArea", "spell-lists");
+        assertThat(fields("/api/admin/catalog/perks/fields", Map.of(), chief()).get("group"))
+                .containsEntry("kind", "reference").containsEntry("repeated", false).containsEntry("mutable", true)
+                .containsEntry("relationship", true).containsEntry("targetArea", "groups");
+        var scoped = exchange("GET", path, Map.of(), aOnly(), null, null);
+        assertThat((List<Map<String, Object>>) values(scoped).get("lists")).containsExactly(
+                Map.of("id", listA.toString(), "name", "api Member list a", "editable", true));
+        assertThat(scoped.getContentAsString()).doesNotContain(listB.toString()).doesNotContain("api Member list b");
+        assertThat((List<Map<String, Object>>) values(exchange("GET", path, Map.of(), readOnlyB(), null, null))
+                .get("lists")).containsExactly(Map.of("id", listA.toString(), "name", "api Member list a", "editable", true),
+                Map.of("id", listB.toString(), "name", "api Member list b", "editable", false));
+        Map<String, String> choices = Map.of("purpose", "relationship", "field", "lists", "record", member.toString(),
+                "q", "api Member list");
+        assertThat(names(exchange("GET", SPELLS + "/choices", choices, aOnly(), null, null)))
+                .containsExactly("api Member list a2");
+        assertThat(names(exchange("GET", SPELLS + "/choices", choices, readOnlyB(), null, null)))
+                .containsExactly("api Member list a2");
+
+        var session = browserLogin(mvc, "api-member-lists", List.of(editorRole(A)));
+        grantBrowserPermissions(resourceId(SUITE, 1));
+        String html = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+                "/admin/catalog/spells/" + member).session(session)).andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("relation-lists-remove-" + listA).doesNotContain(listB.toString());
+        String found = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(
+                        "/admin/catalog/spells/relations/lists").session(session).header("HX-Request", "true")
+                .param("record", member.toString()).param("relationships.lists.q", "api Member list"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(found).contains("relation-lists-add-" + listA2).doesNotContain("relation-lists-add-" + listA)
+                .doesNotContain(listB.toString());
+
+        List<String> paths = List.of(path, lists + "/" + listA, lists + "/" + listA2, lists + "/" + listB);
+        List<String> etags = etags(paths);
+        var hidden = exchange("PATCH", path, Map.of(), readOnlyB(), delta("lists", List.of(), List.of(listB)),
+                etags.getFirst());
+        assertThat(hidden.getStatus()).isEqualTo(422);
+        assertThat(hidden.getContentAsString()).contains("\"unavailable\"");
+        assertThat(etags(paths)).isEqualTo(etags);
+
+        var changed = exchange("PATCH", path, Map.of(), aOnly(), delta("lists", List.of(listA2), List.of(listA)),
+                etags.getFirst());
+        assertThat(changed.getStatus()).as(changed.getContentAsString()).isEqualTo(200);
+        assertThat((List<Map<String, Object>>) values(changed).get("lists")).extracting(item -> item.get("id"))
+                .containsExactly(listA2.toString());
+        List<String> advanced = etags(paths);
+        for (int i = 0; i < 3; i++) {
+            assertThat(revision(advanced.get(i))).as(paths.get(i)).isEqualTo(revision(etags.get(i)) + 1);
+        }
+        assertThat(advanced.get(3)).isEqualTo(etags.get(3));
+        assertThat((List<Map<String, Object>>) values(exchange("GET", paths.get(1), Map.of(), chief(), null, null))
+                .get("spells")).isEmpty();
+        assertThat((List<Map<String, Object>>) values(exchange("GET", paths.get(3), Map.of(), chief(), null, null))
+                .get("spells")).extracting(item -> item.get("id")).containsExactly(member.toString());
+        assertThat(exchange("PATCH", path, Map.of(), aOnly(), "{\"values\":{\"lists\":[\"" + listA + "\"]}}",
+                advanced.getFirst()).getStatus()).isEqualTo(422);
+
+        String groups = "/api/admin/catalog/groups";
+        String perks = "/api/admin/catalog/perks";
+        UUID perk = createdId(exchange("POST", perks, Map.of(), chief(),
+                "{\"values\":{\"name\":\"api Member perk\",\"publications\":[\"" + A + "\"]}}", null));
+        List<UUID> targets = new ArrayList<>();
+        for (String name : List.of("a", "a2", "a3")) {
+            targets.add(createdId(exchange("POST", groups, Map.of(), chief(), "{\"values\":{\"name\":\"api Member group "
+                    + name + "\",\"publications\":[\"" + A + "\"]}}", null)));
+        }
+        var grouped = exchange("PATCH", perks + "/" + perk, Map.of(), aOnly(), delta("group", List.of(targets.get(0)),
+                List.of()), "\"0\"");
+        assertThat(grouped.getStatus()).as(grouped.getContentAsString()).isEqualTo(200);
+        assertThat((List<Map<String, Object>>) values(grouped).get("group")).containsExactly(
+                Map.of("id", targets.get(0).toString(), "name", "api Member group a", "editable", true));
+        var two = exchange("PATCH", perks + "/" + perk, Map.of(), aOnly(), delta("group",
+                List.of(targets.get(1), targets.get(2)), List.of()), grouped.getHeader("ETag"));
+        assertThat(two.getStatus()).isEqualTo(422);
+        assertThat(two.getContentAsString()).contains("\"single\"");
+        var moved = exchange("PATCH", perks + "/" + perk, Map.of(), aOnly(), delta("group", List.of(targets.get(1)),
+                List.of()), grouped.getHeader("ETag"));
+        assertThat(moved.getStatus()).as(moved.getContentAsString()).isEqualTo(200);
+        assertThat((List<Map<String, Object>>) values(exchange("GET", groups + "/" + targets.get(0), Map.of(), chief(),
+                null, null)).get("perks")).isEmpty();
+        assertThat((List<Map<String, Object>>) values(exchange("GET", groups + "/" + targets.get(1), Map.of(), chief(),
+                null, null)).get("perks")).extracting(item -> item.get("id")).containsExactly(perk.toString());
+        assertThat(exchange("PATCH", perks + "/" + perk, Map.of(), aOnly(), "{\"values\":{\"group\":\"x\"}}",
+                moved.getHeader("ETag")).getStatus()).isEqualTo(422);
     }
 
     @Test
@@ -492,7 +599,8 @@ class EditorialApiContractIT extends EditorialTestSupport {
         assertThat(page.getHeader("Cache-Control")).contains("no-store");
         String html = page.getContentAsString();
         var fields = fields(SPELLS + "/fields", Map.of("record", spell(4).toString()), aOnly());
-        fields.forEach((key, field) -> assertThat(html.contains("name=\"values." + key))
+        fields.forEach((key, field) -> assertThat(html.contains(Boolean.TRUE.equals(field.get("relationship"))
+                ? "name=\"relationships." + key + ".q\"" : "name=\"values." + key))
                 .as("browser control of %s", key).isEqualTo(Boolean.TRUE.equals(field.get("mutable"))));
 
         var choices = (List<Map<String, Object>>) json(exchange("GET", SPELLS + "/choices",
