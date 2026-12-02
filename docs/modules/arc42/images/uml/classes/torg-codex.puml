@@ -206,6 +206,15 @@ class AuthPageViewModel {
 }
 
 
+class Authoring {
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +links () : List
+	{method} +markers () : List
+	{method} +toString () : String
+}
+
+
 class Builder {
 	{field} -publications : Supplier
 	{method} +articles ( articles : CatalogQuery ) : Builder
@@ -1365,8 +1374,10 @@ class EditorialCatalogController {
 	{field} {static} -CHOICES : int
 	{field} {static} -DENIED : String
 	{field} {static} -EDIT : String
+	{field} {static} -LINKS_FRAGMENT : String
 	{field} {static} -MODEL : String
 	{field} {static} -NOT_FOUND : String
+	{field} {static} -PREVIEW_FRAGMENT : String
 	{field} {static} -PROBLEM_FRAGMENT : String
 	{field} {static} -RELATIONS : String
 	{field} {static} -RESULTS : int
@@ -1375,6 +1386,7 @@ class EditorialCatalogController {
 	{field} {static} -UNAVAILABLE : String
 	{method}  {static} -areas ( current : String ) : List
 	{method} -assignable ( area : String , fields : List , record : UUID ) : List
+	{method} -authoring ( area : String , fields : List ) : Authoring
 	{method} -chrome ( title : String , request : HttpServletRequest ) : Chrome
 	{method} +create ( area : String , form : MultiValueMap , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
 	{method} +creation ( area : String , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
@@ -1383,6 +1395,7 @@ class EditorialCatalogController {
 	{method} -failure ( failure : EditorialCatalogException , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
 	{method} +home () : String
 	{method}  {static} -label ( area : String ) : String
+	{method} +linkChoices ( area : String , query : String , model : Model , response : HttpServletResponse ) : String
 	{method} +list ( area : String , query : String , offset : int , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
 	{method} -lost ( failure : EditorialCatalogException , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
 	{method} -notFound ( model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
@@ -1418,16 +1431,19 @@ class EditorialCatalogException {
 
 
 class EditorialCatalogService {
+	{field} {static} -OUT_OF_SCOPE : String
 	{method} -actor () : UUID
 	{method}  {static} -area ( area : String ) : CatalogArea
 	{method} +choices ( area : String , query : ChoiceQuery ) : Page
 	{method} +create ( area : String , change : Change ) : Record
-	{method} ~draft ( area : String , record : UUID , change : Change ) : CatalogEntry
 	{method} +fields ( area : String , record : UUID ) : List
 	{method}  {static} -invalid ( field : String , code : String , message : String ) : EditorialCatalogException
+	{method} -key ( target : CatalogArea , id : UUID ) : Optional
+	{method} -links ( target : CatalogArea , query : ChoiceQuery ) : Page
+	{method} -markers ( area : CatalogArea , query : ChoiceQuery ) : Page
 	{method}  {static} -page ( offset : int , limit : int ) : void
 	{method} ~prepare ( area : String , id : UUID , change : Change ) : Draft
-	{method} -publications ( query : ChoiceQuery ) : Page
+	{method} -publications ( query : ChoiceQuery , grants : Grants , markers : boolean ) : Page
 	{method} +read ( area : String , id : UUID ) : Record
 	{method} -record ( entry : CatalogEntry , members : CatalogEntry , revision : long ) : Record
 	{method} -references ( area : CatalogArea , added : Map , issues : List ) : void
@@ -1437,6 +1453,7 @@ class EditorialCatalogService {
 	{method} -relationship ( area : CatalogArea , query : ChoiceQuery ) : Page
 	{method} -requireCreation ( area : CatalogArea , grants : Grants ) : void
 	{method} +search ( area : String , query : String , offset : int , limit : int ) : Page
+	{method} ~simulation ( area : String , record : UUID , change : Change ) : Simulation
 	{method}  {static} -slice ( sorted : List , query : ChoiceQuery , summary : Function ) : Page
 	{method} -source ( area : CatalogArea ) : Source
 	{method} -source ( area : CatalogArea , id : UUID ) : CatalogEntry
@@ -1462,7 +1479,7 @@ class EditorialDetail {
 
 
 class EditorialDraftPreview {
-	{method} +preview ( area : String , record : UUID , change : Change ) : Rendering
+	{method} +preview ( area : String , record : UUID , change : Change , owned : Set ) : Rendering
 	{method} -sections ( draft : CatalogEntry , owned : Set ) : List
 }
 
@@ -1540,6 +1557,7 @@ class EditorialFields {
 	{method}  {static} -identifiers ( values : Map , issues : List ) : void
 	{method}  {static} -item () : Category
 	{method}  {static} -list ( members : Prop , unlocking : Function , text : Function , notes : Function , disableIf : Function ) : List
+	{method}  {static} ~location ( area : CatalogArea , textKey : String ) : String
 	{method}  {static} -markdown ( key : String , label : String , getter : Function ) : Prop
 	{method}  {static} ~merge ( area : CatalogArea , saved : CatalogEntry , change : Change , chief : boolean , issues : List ) : Merge
 	{method}  {static} -miracle () : Category
@@ -1610,11 +1628,18 @@ class EditorialJobPersistence {
 
 
 class EditorialMarkupValidator {
+	{field} {static} -CLOSE : String
 	{field} {static} -CONDITION : Pattern
-	{method} -conditions ( field : String , before : String , after : String , issues : List ) : void
+	{field} {static} +OUT_OF_SCOPE : String
+	{method}  {static} -at ( text : String , offset : int ) : String
+	{method}  {static} -broken ( constructs : List ) : int
+	{method} -conditions ( field : String , before : String , after : String , grants : Grants , issues : List ) : void
+	{method}  {static} -first ( text : String , constructs : List , publications : Set ) : int
+	{method}  {static} -offsets ( text : String , constructs : List ) : List
 	{method}  {static} -publications ( constructs : List ) : Set
 	{method} -references ( field : String , before : String , after : String , issues : List ) : void
 	{method} +validate ( saved : Map , proposed : Map ) : List
+	{method} +validate ( saved : Map , proposed : Map , grants : Grants , location : UnaryOperator ) : List
 }
 
 
@@ -1634,7 +1659,7 @@ interface EditorialPermissionsPort {
 
 
 interface EditorialPreview {
-	{method}  {abstract} +preview ( area : String , record : UUID , change : Change ) : Rendering
+	{method}  {abstract} +preview ( area : String , record : UUID , change : Change , owned : Set ) : Rendering
 }
 
 
@@ -2067,6 +2092,8 @@ class Input {
 	{method} +id () : String
 	{method} +kind () : String
 	{method} +label () : String
+	{method} +links () : List
+	{method} +markers () : List
 	{method} +name () : String
 	{method} +options () : List
 	{method} +relation () : Relation
@@ -2091,6 +2118,8 @@ class InputBuilder {
 	{method} +id ( id : String ) : InputBuilder
 	{method} +kind ( kind : String ) : InputBuilder
 	{method} +label ( label : String ) : InputBuilder
+	{method} +links ( links : List ) : InputBuilder
+	{method} +markers ( markers : List ) : InputBuilder
 	{method} +name ( name : String ) : InputBuilder
 	{method} +options ( options : List ) : InputBuilder
 	{method} +relation ( relation : Relation ) : InputBuilder
@@ -2526,6 +2555,16 @@ class LinkedEntryViewModel {
 	{method} +hashCode () : int
 	{method} +name () : String
 	{method} +targetArea () : CatalogArea
+	{method} +toString () : String
+}
+
+
+class Links {
+	{field} -more : boolean
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +more () : boolean
+	{method} +options () : List
 	{method} +toString () : String
 }
 
@@ -3037,6 +3076,19 @@ class OwnedProducts {
 }
 
 
+class Ownership {
+	{field} -codexId : String
+	{field} -name : String
+	{field} -owned : boolean
+	{method} +codexId () : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +name () : String
+	{method} +owned () : boolean
+	{method} +toString () : String
+}
+
+
 class Page {
 	{field} -nextOffset : Integer
 	{method} +equals ( o : Object ) : boolean
@@ -3528,10 +3580,12 @@ class Preview {
 	{field} -visibility : String
 	{method} +equals ( o : Object ) : boolean
 	{method} +hashCode () : int
+	{method} +ownerships () : List
 	{method} +problems () : List
 	{method} +products () : List
 	{method} +sections () : List
 	{method} +toString () : String
+	{method}  {static} +unavailable ( problems : List ) : Preview
 	{method} +visibility () : String
 }
 
@@ -4081,6 +4135,7 @@ class Rendering {
 	{field} -simulatedProducts : List
 	{method} +equals ( o : Object ) : boolean
 	{method} +hashCode () : int
+	{method} +ownerships () : List
 	{method} +sections () : List
 	{method} +simulatedProducts () : List
 	{method} +toString () : String
@@ -5604,6 +5659,9 @@ Attributes "1" o-- "0..*"  AttributeField : fields
 Attributes ..|>  DetailSectionDescriptor
 AuthPageViewModel *--  CsrfViewModel : csrf
 AuthPageViewModel *--  NavContextViewModel : nav
+Authoring "1" o-- "0..*"  Option : links
+Authoring "1" o-- "0..*"  Option : markers
+Authoring *--  Authoring : NONE
 Builder "1" o-- "0..*"  CatalogArea : sources
 Builder *--  EditorialPermissionsPort : permissions
 ByUuid ..|>  PublicationFilter
@@ -5783,10 +5841,14 @@ HomeViewModel "1" o-- "0..*"  PublicationCard : ownedPublications
 HomeViewModel *--  NavContextViewModel : nav
 InMemoryUserNotificationStoreAdapter ..|>  UserNotificationStorePort
 Input "1" o-- "0..*"  Column : columns
+Input "1" o-- "0..*"  Option : links
+Input "1" o-- "0..*"  Option : markers
 Input "1" o-- "0..*"  Option : options
 Input "1" o-- "0..*"  Row : rows
 Input *--  Relation : relation
 InputBuilder "1" o-- "0..*"  Column : columns
+InputBuilder "1" o-- "0..*"  Option : links
+InputBuilder "1" o-- "0..*"  Option : markers
 InputBuilder "1" o-- "0..*"  Option : options
 InputBuilder "1" o-- "0..*"  Row : rows
 InputBuilder -->  Relation : relation
@@ -5879,6 +5941,7 @@ JpaVehiclePersistenceAdapter *--  VehicleRepository : repository
 JpaVehiclePersistenceAdapter ..|>  CatalogPersistencePort
 LinkedEntryRef *--  CatalogArea : targetArea
 LinkedEntryViewModel *--  CatalogArea : targetArea
+Links "1" o-- "0..*"  Option : options
 ListPage "1" o-- "0..*"  Hit : hits
 ListPage "1" o-- "0..*"  Option : areas
 ListPage *--  Chrome : chrome
@@ -6003,6 +6066,7 @@ PowerMapperImpl -->  TorgMappingSupport : torgMappingSupport
 PowerMapperImpl ..|>  PowerMapper
 PowerSummaryDto "1" o-- "0..*"  PublicationRefDto : publications
 PowerSummaryDto *--  ClearanceLevel : clearanceLevel
+Preview "1" o-- "0..*"  Option : ownerships
 Preview "1" o-- "0..*"  Section : sections
 ProductBoundEntry ..|>  CatalogEntry
 ProductOwnershipResolver ..|>  CallerProductsPort
@@ -6050,6 +6114,7 @@ Relations "1" o-- "0..*"  Guard : guards
 Relations "1" o-- "0..*"  Membership : memberships
 Relations *--  Relations : NONE
 RenderedProseSection *--  SanitizedHtml : content
+Rendering "1" o-- "0..*"  Ownership : ownerships
 Rendering "1" o-- "0..*"  Section : sections
 Rendering *--  Visibility : visibility
 RequiredProductDto *--  PublicationRefDto : publication

@@ -1,6 +1,7 @@
 package de.paladinsinn.torg.codex.application.service;
 
 import de.paladinsinn.torg.codex.application.port.in.EditorialCatalog;
+import de.paladinsinn.torg.codex.application.port.in.EditorialCatalogException;
 import de.paladinsinn.torg.codex.application.port.in.EditorialPreview;
 import de.paladinsinn.torg.codex.domain.access.CatalogAccessPolicy;
 import de.paladinsinn.torg.codex.domain.access.OwnedProducts;
@@ -8,17 +9,21 @@ import de.paladinsinn.torg.codex.domain.markup.ConditionalBlockProcessor;
 import de.paladinsinn.torg.codex.domain.markup.TorgMarkupService;
 import de.paladinsinn.torg.codex.domain.model.CatalogEntry;
 import de.paladinsinn.torg.codex.domain.model.ProductBoundEntry;
+import de.paladinsinn.torg.codex.domain.model.Publication;
 import lombok.RequiredArgsConstructor;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
- * Renders an authorized draft for a simulated reader with the same entry gating and the same sanitized markup
- * pipeline as the reader (ADR-010, ADR-026). In US1 the simulated reader owns only the free tier. The simulated
- * ownership is never an identity, never stored and never used to read further records.
+ * Renders an authorized draft for a simulated reader with the same entry gating, purchase teaser and sanitized markup
+ * pipeline as the reader (ADR-010, ADR-019, ADR-026). The simulated reader owns the free tier plus the selected
+ * publications, each of which must be assigned to the draft or named by one of its conditions and lie within the
+ * editor's grants; any other selection is denied. The simulated ownership is request-local: it is never an identity,
+ * an authority or stored, and it is applied only to this draft, never to read further records.
  */
 @RequiredArgsConstructor
 public final class EditorialDraftPreview implements EditorialPreview {
@@ -28,17 +33,28 @@ public final class EditorialDraftPreview implements EditorialPreview {
     private final ConditionalBlockProcessor conditions = new ConditionalBlockProcessor();
 
     @Override
-    public Rendering preview(String area, UUID record, EditorialCatalog.Change change) {
-        CatalogEntry draft = catalog.draft(area, record, change);
-        OwnedProducts simulated = OwnedProducts.anonymous();
-        List<String> products = List.copyOf(simulated.codexIds());
+    public Rendering preview(String area, UUID record, EditorialCatalog.Change change, Set<String> owned) {
+        var simulation = catalog.simulation(area, record, change);
+        Set<String> switchable = simulation.publications().stream().map(Publication::codexId)
+                .collect(Collectors.toUnmodifiableSet());
+        Set<String> selected = owned == null ? Set.of() : Set.copyOf(owned);
+        if (!switchable.containsAll(selected)) {
+            throw EditorialCatalogException.denied("Only publications this draft uses and that you may edit can be"
+                    + " simulated. Preview again to start from the free tier.");
+        }
+        OwnedProducts simulated = OwnedProducts.of(selected);
+        List<String> products = simulated.codexIds().stream().sorted().toList();
+        List<Ownership> ownerships = simulation.publications().stream().map(publication -> new Ownership(
+                publication.codexId(), publication.name(), selected.contains(publication.codexId()))).toList();
+        CatalogEntry draft = simulation.draft();
         if (!(draft instanceof ProductBoundEntry bound)) {
-            return new Rendering(Visibility.READABLE, products, sections(draft, simulated.codexIds()));
+            return new Rendering(Visibility.READABLE, products, ownerships, sections(draft, simulated.codexIds()));
         }
         return switch (policy.decide(bound, simulated)) {
-            case GRANTED -> new Rendering(Visibility.READABLE, products, sections(draft, simulated.codexIds()));
-            case TEASER -> new Rendering(Visibility.TEASER, products, List.of());
-            case UNASSIGNED -> new Rendering(Visibility.HIDDEN, products, List.of());
+            case GRANTED -> new Rendering(Visibility.READABLE, products, ownerships,
+                    sections(draft, simulated.codexIds()));
+            case TEASER -> new Rendering(Visibility.TEASER, products, ownerships, List.of());
+            case UNASSIGNED -> new Rendering(Visibility.HIDDEN, products, ownerships, List.of());
         };
     }
 

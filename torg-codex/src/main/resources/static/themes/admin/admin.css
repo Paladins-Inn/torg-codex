@@ -46,3 +46,7 @@ body.codex-admin-theme {
     max-height: 14rem;
     overflow-y: auto;
 }
+.editorial-link-results {
+    max-height: 12rem;
+    overflow-y: auto;
+}

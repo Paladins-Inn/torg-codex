@@ -828,6 +828,132 @@ class EditorialApiContractIT extends EditorialTestSupport {
                 .isNotNull();
     }
 
+    @Test
+    void markerAndLinkChoicesOfferOnlyEligiblePublicationsAndPermittedTargets() throws Exception {
+        Map<String, String> markers = Map.of("purpose", "drm-marker");
+        assertThat(keys(exchange("GET", SPELLS + "/choices", markers, aOnly(), null, null))).containsExactly(A);
+        assertThat(keys(exchange("GET", SPELLS + "/choices", markers, aAndB(), null, null))).containsExactly(A, B);
+        assertThat(keys(exchange("GET", SPELLS + "/choices", markers, readOnlyB(), null, null))).containsExactly(A);
+        assertThat(keys(exchange("GET", SPELLS + "/choices", markers, chief(), null, null))).contains(A, B)
+                .doesNotContain("core-rulebook");
+        assertThat(keys(exchange("GET", "/api/admin/catalog/articles/choices", markers, chief(), null, null)))
+                .contains(A, B);
+        assertThat(keys(exchange("GET", SPELLS + "/choices", Map.of("purpose", "drm-marker",
+                "record", spell(4).toString()), aOnly(), null, null))).containsExactly(A);
+        var missing = exchange("GET", SPELLS + "/choices", Map.of("purpose", "drm-marker",
+                "record", UUID.randomUUID().toString()), aOnly(), null, null);
+        assertThat(missing.getStatus()).isEqualTo(404);
+        for (int slot : List.of(5, 6, 7)) {
+            var hidden = exchange("GET", SPELLS + "/choices", Map.of("purpose", "drm-marker",
+                    "record", spell(slot).toString()), aOnly(), null, null);
+            assertThat(hidden.getStatus()).as("marker choices of %d", slot).isEqualTo(404);
+            assertThat(hidden.getContentAsString()).isEqualTo(missing.getContentAsString());
+        }
+
+        Map<String, String> links = Map.of("purpose", "codex-link", "q", "Editorial spell");
+        var scoped = exchange("GET", SPELLS + "/choices", links, aOnly(), null, null);
+        assertThat(names(scoped)).containsExactly("Editorial spell 4");
+        assertThat(keys(scoped)).containsExactly("<spell:editorial-spell-4>");
+        assertThat(scoped.getContentAsString()).doesNotContain("Plain draft").doesNotContain("passage");
+        assertThat(names(exchange("GET", SPELLS + "/choices", links, aAndB(), null, null)))
+                .containsExactly("Editorial spell 4", "Editorial spell 5", "Editorial spell 6", "Editorial spell 7");
+        assertThat(keys(exchange("GET", SPELLS + "/choices", links, chief(), null, null))).containsExactly(
+                "<spell:editorial-spell-3>", "<spell:editorial-spell-4>", "<spell:editorial-spell-5>",
+                "<spell:editorial-spell-6>", "<spell:editorial-spell-7>", "<spell:editorial-spell-8>");
+        var paged = exchange("GET", SPELLS + "/choices", Map.of("purpose", "codex-link", "q", "Editorial spell",
+                "limit", "2", "offset", "1"), chief(), null, null);
+        assertThat(names(paged)).containsExactly("Editorial spell 4", "Editorial spell 5");
+        assertThat(((Number) json(paged).get("nextOffset")).intValue()).isEqualTo(3);
+        assertThat(exchange("GET", "/api/admin/catalog/publications/choices", Map.of("purpose", "codex-link"), chief(),
+                null, null).getStatus()).isEqualTo(422);
+        assertThat(exchange("GET", SPELLS + "/choices", Map.of("purpose", "codex-link", "record", spell(4).toString()),
+                aOnly(), null, null).getStatus()).isEqualTo(422);
+        assertThat(exchange("POST", SPELLS + "/drafts", Map.of(), aOnly(),
+                draft(spell(4), "See " + keys(scoped).getFirst() + "."), null).getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void markersAndLinksRoundTripForAuthorizedEditorsWhileForeignMarkersAndSharedRecordsAreDenied() throws Exception {
+        String path = SPELLS + "/" + spell(7);
+        String source = "Intro.\n\n<IF:" + B + ">Owner passage.</IF>\n\n<IF:!" + B + ">Other passage.</IF>"
+                + " See <spell:editorial-spell-4>.";
+        assertThat(exchange("POST", SPELLS + "/drafts", Map.of(), aAndB(), draft(spell(7), source), null)
+                .getContentAsString()).isEqualTo("{\"valid\":true}");
+        var saved = exchange("PATCH", path, Map.of(), aAndB(), change(source),
+                exchange("GET", path, Map.of(), aAndB(), null, null).getHeader("ETag"));
+        assertThat(saved.getStatus()).isEqualTo(200);
+        assertThat(values(saved)).containsEntry("text", source);
+        assertThat(values(exchange("GET", path, Map.of(), aAndB(), null, null))).containsEntry("text", source);
+
+        String secret = "Foreign marker words";
+        String etag = exchange("GET", SPELLS + "/" + spell(4), Map.of(), aOnly(), null, null).getHeader("ETag");
+        for (String marker : List.of("<IF:" + B + ">", "<IF:!" + B + ">")) {
+            String text = "Plain draft.\n" + marker + secret + "</IF>";
+            for (var denied : List.of(
+                    exchange("POST", SPELLS + "/drafts", Map.of(), aOnly(), draft(spell(4), text), null),
+                    exchange("PATCH", SPELLS + "/" + spell(4), Map.of(), aOnly(), change(text), etag))) {
+                assertThat(denied.getStatus()).as(marker).isEqualTo(403);
+                assertThat(denied.getContentAsString()).doesNotContain(secret).doesNotContain(B);
+                @SuppressWarnings("unchecked")
+                var issue = ((List<Map<String, Object>>) json(denied).get("issues")).getFirst();
+                assertThat(issue).containsEntry("field", "text").containsEntry("code", "out-of-scope");
+                assertThat((String) issue.get("message")).contains("line 2, column 1");
+            }
+        }
+        assertThat(exchange("GET", SPELLS + "/" + spell(4), Map.of(), aOnly(), null, null).getHeader("ETag"))
+                .isEqualTo(etag);
+
+        String unchanged = exchange("GET", SPELLS + "/" + spell(5), Map.of(), aAndB(), null, null).getContentAsString();
+        var absent = exchange("POST", SPELLS + "/drafts", Map.of(), aOnly(), draft(UUID.randomUUID(), "x"), null);
+        for (var denied : List.of(
+                exchange("POST", SPELLS + "/drafts", Map.of(), aOnly(), draft(spell(5), "<IF:" + A + ">x</IF>"), null),
+                exchange("PATCH", SPELLS + "/" + spell(5), Map.of(), aOnly(), change("Marker-free edit."), "\"0\""),
+                exchange("GET", SPELLS + "/" + spell(5), Map.of(), aOnly(), null, null))) {
+            assertThat(denied.getStatus()).isEqualTo(404);
+            assertThat(denied.getContentAsString()).isEqualTo(absent.getContentAsString());
+        }
+        assertThat(exchange("GET", SPELLS + "/" + spell(5), Map.of(), aAndB(), null, null).getContentAsString())
+                .isEqualTo(unchanged);
+    }
+
+    @Test
+    void draftsRejectBrowserOnlyFieldsAndNeverRenderOrReturnRelatedProtectedContent() throws Exception {
+        String path = SPELLS + "/" + spell(4);
+        String etag = exchange("GET", path, Map.of(), aOnly(), null, null).getHeader("ETag");
+        int audits = reviewerAudit(spell(4)).size();
+        String linked = "<IF:" + A + ">See <spell:editorial-spell-7>.</IF>";
+
+        var valid = exchange("POST", SPELLS + "/drafts", Map.of(), aOnly(), draft(spell(4), linked), null);
+        assertThat(valid.getContentAsString()).isEqualTo("{\"valid\":true}");
+        for (String body : List.of(
+                "{\"record\":\"" + spell(4) + "\",\"change\":{\"values\":{\"text\":\"x\"}},\"preview.owned\":[\"" + A + "\"]}",
+                "{\"record\":\"" + spell(4) + "\",\"change\":{\"values\":{\"text\":\"x\"},\"scenario\":[\"" + A + "\"]}}",
+                "{\"record\":\"" + spell(4) + "\",\"change\":{\"values\":{\"text\":\"x\",\"preview.owned\":[\"" + A
+                        + "\"]}}}")) {
+            var rejected = exchange("POST", SPELLS + "/drafts", Map.of(), aOnly(), body, null);
+            assertThat(rejected.getStatus()).as(body).isEqualTo(422);
+            assertThat(rejected.getContentAsString()).doesNotContain("Simulated reader").doesNotContain("<");
+        }
+        for (var response : List.of(valid, exchange("POST", SPELLS + "/drafts", Map.of(), aAndB(),
+                draft(spell(7), linked.replace(A, B)), null))) {
+            assertThat(response.getContentAsString()).isEqualTo("{\"valid\":true}").doesNotContain("Owner passage")
+                    .doesNotContain("Owned passage").doesNotContain("Editorial spell 7").doesNotContain("href");
+        }
+        assertThat(exchange("GET", path, Map.of(), aOnly(), null, null).getHeader("ETag")).isEqualTo(etag);
+        assertThat(reviewerAudit(spell(4))).hasSize(audits);
+    }
+
+    private static String change(String text) {
+        return "{\"values\":{\"text\":" + JsonWriter.standard().writeToString(text) + "}}";
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> keys(MockHttpServletResponse response) throws Exception {
+        assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(200);
+        return ((List<Map<String, Object>>) json(response).get("items")).stream()
+                .map(item -> (String) item.get("markupKey")).toList();
+    }
+
     private static List<LoggedRequest> permissionRequests() {
         return IDP.findAll(WireMock.postRequestedFor(WireMock.urlEqualTo("/realm/authz/protection/permission")));
     }

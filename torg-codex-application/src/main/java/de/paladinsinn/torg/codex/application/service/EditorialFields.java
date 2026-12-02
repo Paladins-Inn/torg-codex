@@ -204,6 +204,23 @@ public final class EditorialFields {
         return texts;
     }
 
+    /**
+     * The location of a text fragment as reported to editors: the field path, except that fragments of repeated
+     * values are reported at their field, because their paths can be derived from the values themselves.
+     *
+     * @param area category
+     * @param textKey key of the fragment in {@link #texts(CatalogEntry)}
+     * @return a location that does not echo source
+     */
+    static String location(CatalogArea area, String textKey) {
+        int dot = textKey.indexOf('.');
+        if (dot < 0) {
+            return textKey;
+        }
+        String key = textKey.substring(0, dot);
+        return category(area).prop(key).filter(prop -> !prop.codec().repeated()).map(prop -> textKey).orElse(key);
+    }
+
     /** Preview sections: label and plain or Markdown value of every filled field except identity and assignment. */
     static List<Map.Entry<Field, String>> previewValues(CatalogEntry entry) {
         List<Map.Entry<Field, String>> values = new ArrayList<>();

@@ -24,7 +24,8 @@ import java.util.UUID;
  * reject them exactly as on the API. Browser line breaks are normalized to the stored form. Relationship fields are
  * submitted as explicit UUID deltas ({@code relationships.<field>.add} and {@code .remove}); the form shows the
  * members the editor may read, with remove controls only for editable ones, so hidden members are never serialized
- * and stay unchanged. The search controls ({@code .q} and {@code .offset}) are never part of a change.
+ * and stay unchanged. The search controls ({@code .q} and {@code .offset}) and the preview's ownership switches
+ * ({@value #OWNED}) are never part of a change.
  */
 final class EditorialForms {
     static final String VALUES = "values.";
@@ -33,6 +34,8 @@ final class EditorialForms {
     static final String ADD = ".add";
     static final String QUERY = ".q";
     static final String OFFSET = ".offset";
+    /** Browser-only ownership switches of the preview; never part of a change. */
+    static final String OWNED = "preview.owned";
     private static final String TRUE = "true";
     private static final String REMOVE = ".remove";
 
@@ -141,11 +144,13 @@ final class EditorialForms {
      * @param draft submitted form, or {@code null}
      * @param assignable assignable publications as options (Codex ID and title)
      * @param relations search state per editable relationship field
+     * @param authoring guided Codex markup offered on Markdown fields
      * @return the controls
      */
     static List<EditorialViews.Input> inputs(List<Field> fields, Map<String, Object> saved,
                                              MultiValueMap<String, String> draft, List<EditorialViews.Option> assignable,
-                                             Map<String, EditorialViews.Choices> relations) {
+                                             Map<String, EditorialViews.Choices> relations,
+                                             EditorialViews.Authoring authoring) {
         List<EditorialViews.Input> inputs = new ArrayList<>();
         for (Field field : fields) {
             String name = VALUES + field.key();
@@ -179,7 +184,9 @@ final class EditorialForms {
                     inputs.add(input.kind("list").values(current).build());
                 }
             } else {
-                inputs.add(input.kind(kind(field)).value(retained(draft, name, value)).choices(field.choices()).build());
+                inputs.add(input.kind(kind(field)).value(retained(draft, name, value)).choices(field.choices())
+                        .markers(field.kind() == Kind.MARKDOWN ? authoring.markers() : null)
+                        .links(field.kind() == Kind.MARKDOWN ? authoring.links() : null).build());
             }
         }
         return inputs;
@@ -278,9 +285,16 @@ final class EditorialForms {
         return rows;
     }
 
+    /** The submitted ownership switches of the preview, which only the preview reads. */
+    static Set<String> owned(MultiValueMap<String, String> form) {
+        return new LinkedHashSet<>(filled(form.get(OWNED)));
+    }
+
     /** Converts a rendering of the use case into its view, keeping sanitized HTML and plain text apart. */
     static EditorialViews.Preview preview(EditorialPreview.Rendering rendering) {
         return new EditorialViews.Preview(rendering.visibility().name(), rendering.simulatedProducts(),
+                rendering.ownerships().stream().map(ownership -> new EditorialViews.Option(ownership.codexId(),
+                        ownership.name() + " (" + ownership.codexId() + ")", ownership.owned())).toList(),
                 rendering.sections().stream().map(section -> new EditorialViews.Section(section.label(), section.html(),
                         section.text())).toList(), List.of());
     }

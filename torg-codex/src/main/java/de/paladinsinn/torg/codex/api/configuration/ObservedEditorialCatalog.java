@@ -13,6 +13,7 @@ import org.springframework.security.access.AccessDeniedException;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
@@ -72,8 +73,8 @@ final class ObservedEditorialCatalog implements EditorialCatalog, EditorialPrevi
     }
 
     @Override
-    public Rendering preview(String area, UUID record, Change change) {
-        return observe("preview", area, () -> previews.preview(area, record, change));
+    public Rendering preview(String area, UUID record, Change change, Set<String> owned) {
+        return observe("preview", area, () -> previews.preview(area, record, change, owned));
     }
 
     private <T> T observe(String operation, String area, Supplier<T> call) {

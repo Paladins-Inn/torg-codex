@@ -1,9 +1,12 @@
 /*
  * Torg Codex editorial Markdown editor (ADR-026).
  * Enhances the native source textarea with a locally served EasyMDE toolbar for headings, emphasis, lists and
- * ordinary links. The textarea stays the form field: without this script the native form keeps working.
+ * ordinary links, plus owner and non-owner DRM conditions for the eligible publication chosen beside the editor and
+ * guided Codex links to records found by a server-side search. All of them only insert ordinary source text; the
+ * textarea stays the form field, so without this script the native form keeps working.
  * EasyMDE's client-side preview, autosave, spell-check dictionaries and remote icon fonts are disabled; the only
- * preview is the server-rendered "Simulated reader" fragment, and stale preview responses are dropped.
+ * preview is the server-rendered "Simulated reader" fragment. Its ownership switches re-request the preview and are
+ * kept by the server-rendered swap; stale preview responses are dropped, and refused previews show their reason.
  */
 (function () {
     'use strict';
@@ -15,9 +18,44 @@
     var generation = 0;
     var dirty = false;
 
-    function toolbar() {
+    var SEARCH_DELAY = 250;
+
+    function tools(element) {
+        var field = element && element.closest ? element.closest('.editorial-markdown') : null;
+        return field ? field.querySelector('[data-markup-tools]') : null;
+    }
+
+    function condition(editor, negated) {
+        var panel = tools(editor.element);
+        var select = panel ? panel.querySelector('[data-marker-publication]') : null;
+        if (!select || !select.value) {
+            return;
+        }
+        var cm = editor.codemirror;
+        var selected = cm.getSelection();
+        cm.replaceSelection('<IF:' + (negated ? '!' : '') + select.value + '>' + selected + '</IF>');
+        if (!selected) {
+            var cursor = cm.getCursor();
+            cm.setCursor({ line: cursor.line, ch: cursor.ch - '</IF>'.length });
+        }
+        cm.focus();
+    }
+
+    function linkPicker(editor) {
+        var panel = tools(editor.element);
+        var picker = panel ? panel.querySelector('[data-link-picker]') : null;
+        if (picker) {
+            picker.hidden = !picker.hidden;
+            if (!picker.hidden) {
+                picker.querySelector('[data-link-search]').focus();
+            }
+        }
+    }
+
+    function toolbar(textarea) {
         var E = window.EasyMDE;
-        return [
+        var panel = tools(textarea);
+        var items = [
             { name: 'heading', action: E.toggleHeading2, className: 'bi bi-type-h2', title: 'Heading' },
             { name: 'bold', action: E.toggleBold, className: 'bi bi-type-bold', title: 'Bold' },
             { name: 'italic', action: E.toggleItalic, className: 'bi bi-type-italic', title: 'Italic' },
@@ -27,14 +65,43 @@
             '|',
             { name: 'link', action: E.drawLink, className: 'bi bi-link-45deg', title: 'Link' }
         ];
+        if (panel && panel.querySelector('[data-marker-publication]')) {
+            items.push('|',
+                { name: 'owner-condition', action: function (editor) { condition(editor, false); },
+                    className: 'bi bi-unlock', title: 'Passage for owners of the chosen publication' },
+                { name: 'non-owner-condition', action: function (editor) { condition(editor, true); },
+                    className: 'bi bi-lock', title: 'Passage for readers without the chosen publication' });
+        }
+        if (panel && panel.querySelector('[data-link-picker]')) {
+            items.push({ name: 'codex-link', action: linkPicker, className: 'bi bi-journal-bookmark',
+                title: 'Codex link to an entry' });
+        }
+        return items;
     }
 
-    function changed() {
-        dirty = true;
-        generation += 1;
+    function stale() {
         var preview = document.getElementById('editorial-preview');
         if (preview && preview.querySelector('.editorial-preview-card')) {
             preview.classList.add('editorial-preview-stale');
+        }
+    }
+
+    function changed(event) {
+        if (event && event.target && event.target.closest && event.target.closest('[data-markup-tools]')) {
+            return;
+        }
+        dirty = true;
+        generation += 1;
+        stale();
+    }
+
+    function searchLinks(picker) {
+        var results = picker.querySelector('[data-link-results]');
+        var area = picker.querySelector('[data-link-area]').value;
+        var query = picker.querySelector('[data-link-search]').value;
+        if (window.htmx && results) {
+            window.htmx.ajax('GET', '/admin/catalog/' + encodeURIComponent(area) + '/links?q='
+                + encodeURIComponent(query), { target: results, swap: 'innerHTML' });
         }
     }
 
@@ -46,7 +113,7 @@
             spellChecker: false,
             nativeSpellcheck: true,
             status: false,
-            toolbar: toolbar(),
+            toolbar: toolbar(textarea),
             toolbarTips: true,
             previewRender: function () {
                 return '';
@@ -62,7 +129,56 @@
             minHeight: '300px'
         });
         textarea.editorialEditor = editor;
-        editor.codemirror.on('change', changed);
+        editor.codemirror.on('change', function () {
+            changed();
+        });
+        var panel = tools(textarea);
+        if (panel) {
+            panel.hidden = false;
+        }
+    });
+
+    var pending = null;
+    document.addEventListener('input', function (event) {
+        var picker = event.target.closest ? event.target.closest('[data-link-picker]') : null;
+        if (picker && event.target.matches('[data-link-search]')) {
+            window.clearTimeout(pending);
+            pending = window.setTimeout(function () {
+                searchLinks(picker);
+            }, SEARCH_DELAY);
+        }
+    });
+
+    document.addEventListener('change', function (event) {
+        var target = event.target;
+        if (target.matches && target.matches('[data-link-area]')) {
+            searchLinks(target.closest('[data-link-picker]'));
+        } else if (target.matches && target.matches('[data-preview-owned]')) {
+            generation += 1;
+            stale();
+            var button = document.getElementById('editorial-preview-button');
+            if (button) {
+                button.click();
+            }
+        }
+    });
+
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' && event.target.matches && event.target.matches('[data-link-search]')) {
+            event.preventDefault();
+            window.clearTimeout(pending);
+            searchLinks(event.target.closest('[data-link-picker]'));
+        }
+    });
+
+    document.addEventListener('click', function (event) {
+        var link = event.target.closest ? event.target.closest('[data-codex-link]') : null;
+        var field = link ? link.closest('.editorial-markdown') : null;
+        var textarea = field ? field.querySelector('textarea[data-markdown-editor]') : null;
+        if (textarea && textarea.editorialEditor) {
+            textarea.editorialEditor.codemirror.replaceSelection(link.getAttribute('data-codex-link'));
+            textarea.editorialEditor.codemirror.focus();
+        }
     });
 
     document.querySelectorAll('form[data-editorial-form]').forEach(function (form) {
@@ -86,10 +202,18 @@
     });
 
     document.addEventListener('htmx:beforeSwap', function (event) {
+        if (!event.detail.target || event.detail.target.id !== 'editorial-preview') {
+            return;
+        }
         var sent = event.detail.requestConfig && event.detail.requestConfig.headers
             ? event.detail.requestConfig.headers['X-Editorial-Generation'] : null;
-        if (event.detail.target && event.detail.target.id === 'editorial-preview' && sent !== String(generation)) {
+        var status = event.detail.xhr ? event.detail.xhr.status : 0;
+        if (sent !== String(generation)) {
             event.detail.shouldSwap = false;
+        } else if (status === 403 || status === 409 || status === 422) {
+            // Refused previews carry their safe reason in the fragment.
+            event.detail.shouldSwap = true;
+            event.detail.isError = false;
         }
     });
 

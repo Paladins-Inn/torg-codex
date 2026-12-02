@@ -8,4 +8,38 @@ ${input.value()}</textarea>
     <div class="form-text" id="${input.id()}-help">
         Markdown source. Codex conditions, references, game tokens and embedded HTML stay exactly as written.
     </div>
+    @if(!input.markers().isEmpty() || !input.links().isEmpty())
+        <div class="editorial-markup-tools border rounded p-2 mt-2" data-markup-tools hidden>
+            @if(!input.markers().isEmpty())
+                <label class="form-label small mb-1" for="${input.id()}-marker">Publication for owner and non-owner
+                    conditions</label>
+                <select class="form-select form-select-sm" id="${input.id()}-marker" data-marker-publication
+                        aria-describedby="${input.id()}-marker-help">
+                    @for(var marker : input.markers())
+                        <option value="${marker.value()}">${marker.label()}</option>
+                    @endfor
+                </select>
+                <div class="form-text" id="${input.id()}-marker-help">
+                    The condition buttons wrap the selected text in a passage for owners or for non-owners of this
+                    publication.
+                </div>
+            @endif
+            @if(!input.links().isEmpty())
+                <div class="mt-2" data-link-picker hidden>
+                    <label class="form-label small mb-1" for="${input.id()}-link-search">Codex link target</label>
+                    <div class="input-group input-group-sm">
+                        <select class="form-select editorial-link-area" data-link-area aria-label="Category of the link target">
+                            @for(var area : input.links())
+                                <option value="${area.value()}" selected="${area.checked()}">${area.label()}</option>
+                            @endfor
+                        </select>
+                        <input class="form-control" type="search" id="${input.id()}-link-search" data-link-search
+                               placeholder="Search by name" autocomplete="off">
+                    </div>
+                    <div class="list-group list-group-flush mt-1 editorial-link-results" data-link-results
+                         aria-live="polite"></div>
+                </div>
+            @endif
+        </div>
+    @endif
 </div>

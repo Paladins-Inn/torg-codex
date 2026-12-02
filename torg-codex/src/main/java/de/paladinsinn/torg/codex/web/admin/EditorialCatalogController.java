@@ -43,7 +43,11 @@ import java.util.regex.Pattern;
  * members the editor may read as labels, with explicit remove controls only for editable ones, and offer additions
  * through a server-side name search over all eligible, permitted records: htmx loads result pages from
  * {@code GET …/relations/{field}} using the shared choice rules, and without JavaScript the search re-renders the
- * page with the draft through a CSRF-protected {@code POST …/relations}. Hidden member IDs are never serialized. Every request goes through the shared {@link EditorialCatalog} rules; drafts are
+ * page with the draft through a CSRF-protected {@code POST …/relations}. Hidden member IDs are never serialized.
+ * Markdown fields offer DRM marker insertion for the publications the editor may write and guided Codex links to
+ * records the editor may read ({@code GET …/{area}/links}); the preview takes request-local ownership switches
+ * ({@value EditorialForms#OWNED}) that the shared preview rules accept only for publications the authorized draft
+ * uses, and that are never part of a save. Every request goes through the shared {@link EditorialCatalog} rules; drafts are
  * only echoed back while the editor is still authorized for the record, and a missing or out-of-scope record
  * shows no draft. Outcomes use the status mapping shared with the admin API; when the authorization service is
  * unavailable the page fails closed with {@code 503} and without the draft.
@@ -63,6 +67,8 @@ public class EditorialCatalogController {
     private static final String RELATIONS = "/relations";
     private static final String RESULTS_FRAGMENT = "admin/fragments/editorialRelationshipChoices";
     private static final String PROBLEM_FRAGMENT = "admin/fragments/editorialRelationshipProblem";
+    private static final String LINKS_FRAGMENT = "admin/fragments/editorialLinkChoices";
+    private static final String PREVIEW_FRAGMENT = "admin/fragments/editorialPreview";
     private final EditorialCatalog catalog;
     private final EditorialPreview previews;
     private final WebNotificationSupport notifications;
@@ -130,17 +136,18 @@ public class EditorialCatalogController {
         EditorialViews.Preview preview;
         try {
             preview = EditorialForms.preview(previews.preview(area, null,
-                    EditorialForms.change(form, catalog.fields(area, null))));
+                    EditorialForms.change(form, catalog.fields(area, null)), EditorialForms.owned(form)));
         } catch (EditorialCatalogException failure) {
             if (failure.reason() == EditorialCatalogException.Reason.NOT_FOUND
                     || failure.reason() == EditorialCatalogException.Reason.UNAVAILABLE) {
                 return lost(failure, model, request, response);
             }
-            preview = new EditorialViews.Preview("UNAVAILABLE", List.of(), List.of(), problems(failure));
+            response.setStatus(status(failure).value());
+            preview = EditorialViews.Preview.unavailable(problems(failure));
         }
         if (htmx != null) {
             model.addAttribute("preview", preview);
-            return "admin/fragments/editorialPreview";
+            return PREVIEW_FRAGMENT;
         }
         try {
             model.addAttribute(MODEL, creationPage(area, form, List.of(), preview, request));
@@ -193,17 +200,18 @@ public class EditorialCatalogController {
         EditorialViews.Preview preview;
         try {
             var change = EditorialForms.change(form, catalog.fields(area, id));
-            preview = EditorialForms.preview(previews.preview(area, id, change));
+            preview = EditorialForms.preview(previews.preview(area, id, change, EditorialForms.owned(form)));
         } catch (EditorialCatalogException failure) {
             if (failure.reason() == EditorialCatalogException.Reason.NOT_FOUND
                     || failure.reason() == EditorialCatalogException.Reason.UNAVAILABLE) {
                 return lost(failure, model, request, response);
             }
-            preview = new EditorialViews.Preview("UNAVAILABLE", List.of(), List.of(), problems(failure));
+            response.setStatus(status(failure).value());
+            preview = EditorialViews.Preview.unavailable(problems(failure));
         }
         if (htmx != null) {
             model.addAttribute("preview", preview);
-            return "admin/fragments/editorialPreview";
+            return PREVIEW_FRAGMENT;
         }
         String revision = form.getFirst(EditorialForms.REVISION);
         try {
@@ -271,6 +279,28 @@ public class EditorialCatalogController {
     }
 
     /**
+     * One page of guided Codex link targets of a category as an htmx fragment: only records the editor may read,
+     * each with the complete reference to insert. Nothing is written, so no CSRF token is needed.
+     */
+    @GetMapping(BASE + "{area}/links")
+    public String linkChoices(@PathVariable String area, @RequestParam(name = "q", required = false) String query,
+                              Model model, HttpServletResponse response) {
+        try {
+            var page = catalog.choices(area, new EditorialCatalog.ChoiceQuery(EditorialCatalog.Purpose.CODEX_LINK, null,
+                    null, query, 0, RESULTS));
+            model.addAttribute("links", new EditorialViews.Links(page.items().stream().map(choice ->
+                    new EditorialViews.Option(choice.markupKey(), choice.name(), false)).toList(),
+                    page.nextOffset() != null));
+            return LINKS_FRAGMENT;
+        } catch (EditorialCatalogException failure) {
+            response.setStatus(status(failure).value());
+            model.addAttribute("message", failure.reason() == EditorialCatalogException.Reason.INVALID
+                    ? failure.getMessage() : "The search is unavailable. Reload the entry to continue editing.");
+            return PROBLEM_FRAGMENT;
+        }
+    }
+
+    /**
      * The current request's MVC context.
      * @param model view model
      * @param request request
@@ -307,8 +337,8 @@ public class EditorialCatalogController {
         Map<String, Object> values = record.values();
         return new EditorialViews.EditPage(chrome(record.summary().name(), request), area, label(area), record.summary().id(),
                 record.summary().name(), revision, EditorialForms.inputs(fields, values, draft,
-                assignable(area, fields, record.summary().id()), relations(area, fields, record.summary().id(), draft)),
-                messages, saved, preview);
+                assignable(area, fields, record.summary().id()), relations(area, fields, record.summary().id(), draft),
+                authoring(area, fields)), messages, saved, preview);
     }
 
     private EditorialViews.EditPage creationPage(String area, MultiValueMap<String, String> draft,
@@ -318,7 +348,7 @@ public class EditorialCatalogController {
         String title = "New " + singular(area);
         return new EditorialViews.EditPage(chrome(title, request), area, label(area), null, title, null,
                 EditorialForms.inputs(fields, Map.of(), draft, assignable(area, fields, null),
-                        relations(area, fields, null, draft)),
+                        relations(area, fields, null, draft), authoring(area, fields)),
                 messages, false, preview);
     }
 
@@ -332,6 +362,26 @@ public class EditorialCatalogController {
                 null, 0, CHOICES)).items().stream()
                 .map(choice -> new EditorialViews.Option(choice.markupKey(), choice.name() + " (" + choice.markupKey() + ")",
                         false)).toList();
+    }
+
+    /**
+     * Guided markup of editable Markdown fields: the publications the editor may name in a DRM condition and the
+     * categories of Codex link targets. The record itself was already authorized when it was read.
+     */
+    private EditorialViews.Authoring authoring(String area, List<EditorialCatalog.Field> fields) {
+        boolean markdown = fields.stream().anyMatch(field -> field.kind() == EditorialCatalog.Kind.MARKDOWN
+                && field.mutable());
+        if (!markdown) {
+            return EditorialViews.Authoring.NONE;
+        }
+        var markers = catalog.choices(area, new EditorialCatalog.ChoiceQuery(EditorialCatalog.Purpose.DRM_MARKER,
+                null, null, null, 0, CHOICES)).items().stream()
+                .map(choice -> new EditorialViews.Option(choice.markupKey(), choice.name() + " (" + choice.markupKey()
+                        + ")", false)).toList();
+        var links = Arrays.stream(CatalogArea.values()).filter(candidate -> candidate.productBoundType().isPresent())
+                .map(candidate -> new EditorialViews.Option(candidate.slug(), candidate.displayName(),
+                        candidate.slug().equals(area))).toList();
+        return new EditorialViews.Authoring(markers, links);
     }
 
     /**

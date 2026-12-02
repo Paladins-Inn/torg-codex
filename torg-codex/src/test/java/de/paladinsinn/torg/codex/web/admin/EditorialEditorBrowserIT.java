@@ -12,7 +12,9 @@ import org.springframework.http.HttpMethod;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.jdbc.Sql;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
@@ -20,6 +22,7 @@ import org.springframework.web.context.WebApplicationContext;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -27,16 +30,22 @@ import java.util.concurrent.Executors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.context.jdbc.Sql.ExecutionPhase.AFTER_TEST_CLASS;
 import static org.springframework.test.context.jdbc.Sql.ExecutionPhase.BEFORE_TEST_CLASS;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
 /**
  * Real headless Chrome/Chromium authoring round trip (T018): EasyMDE toolbar formatting from local assets, a
  * server-rendered free-tier "Simulated reader" preview that leaves the draft untouched, error retention,
- * explicit save and reopen, discard, the native form fallback and parity with the anonymous reader view.
+ * explicit save and reopen, discard, the native form fallback and parity with the anonymous reader view. T043:
+ * positive and negated DRM markers and a Codex link inserted with the toolbar from eligible choices, ownership
+ * switches that render the owner and non-owner passages and the purchase teaser exactly like saved reader views of
+ * real readers, unchanged source, catalog and reader state, late preview responses that are dropped, and denied
+ * previews for out-of-scope drafts and for irrelevant, unauthorized or free-tier ownership selections.
  */
 @Sql(scripts = {"/sql/editorial-suite-browser.sql", "/sql/editorial-fixture-keys.sql",
         "/sql/editorial-catalog-seed.sql", "/sql/editorial-resource-seed.sql"}, executionPhase = BEFORE_TEST_CLASS)
@@ -45,7 +54,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @lombok.RequiredArgsConstructor(onConstructor_ = @Autowired)
 class EditorialEditorBrowserIT extends EditorialTestSupport {
     private static final String SUITE = "browser";
+    private static final String A = SUITE + "-a";
     private static final String B = SUITE + "-b";
+    private static final String OWNED = "preview.owned";
+    private static final String SLOW = "SlowPreviewMarker";
+    private static final long LATE_MILLIS = 1500;
     private static final String SOURCE = "Draft. <IF:" + B + ">Owned passage.</IF><IF:!" + B + ">Alternative.</IF>";
     private static final Set<String> FORWARDED = Set.of("content-type", "accept", "hx-request", "hx-target",
             "hx-trigger", "hx-current-url");
@@ -57,6 +70,7 @@ class EditorialEditorBrowserIT extends EditorialTestSupport {
     private MockMvc mvc;
     private HttpServer server;
     private MockHttpSession session;
+    private volatile RequestPostProcessor reader;
     private String base;
 
     @BeforeEach
@@ -193,6 +207,202 @@ class EditorialEditorBrowserIT extends EditorialTestSupport {
         assertThat(text(6)).isEqualTo(SOURCE);
     }
 
+    @Test
+    void insertsMarkersAndLinksAndSimulatesOwnershipLikeRealReaders() throws Exception {
+        String chrome = CdpBrowser.findChrome();
+        Assumptions.assumeTrue(chrome != null, "Headless Chrome/Chromium is required");
+        session = browserLogin(mvc, "browser-a-b", List.of(editorRole(A), editorRole(B)));
+        String edit = "/admin/catalog/spells/" + spell(7);
+        String source = SOURCE + "\n\n<IF:" + B + ">Owners read this.</IF>\n\n<IF:!" + B + ">Others read this.</IF>"
+                + " See <spell:editorial-spell-5>.";
+        var anonymous = readerView(7);
+        assertThat(anonymous.getStatus()).isEqualTo(403);
+        assertThat(anonymous.getContentAsString()).doesNotContain("Alternative.");
+        assertThat(readerView(7, A).getContentAsString()).contains("Alternative.").doesNotContain("read this.");
+
+        try (var browser = CdpBrowser.launch(chrome, base + edit)) {
+            awaitEditor(browser);
+            assertThat(browser.eval("[...document.querySelectorAll('[data-marker-publication] option')]"
+                    + ".map(o => o.value).join(',')")).isEqualTo(A + "," + B);
+            assertThat(browser.eval("['owner-condition','non-owner-condition','codex-link']"
+                    + ".every(n => document.querySelector('.editor-toolbar button.' + n))")).isEqualTo("true");
+            browser.eval("(() => { const cm = " + EDITOR + ".codemirror;"
+                    + " const select = document.querySelector('[data-marker-publication]');"
+                    + " cm.replaceRange('\\n\\nOwners read this.', {line: cm.lastLine()}); let l = cm.lastLine();"
+                    + " cm.setSelection({line: l, ch: 0}, {line: l, ch: cm.getLine(l).length}); select.value = '" + B + "';"
+                    + " document.querySelector('.editor-toolbar button.owner-condition').click();"
+                    + " cm.replaceRange('\\n\\nOthers read this.', {line: cm.lastLine()}); l = cm.lastLine();"
+                    + " cm.setSelection({line: l, ch: 0}, {line: l, ch: cm.getLine(l).length});"
+                    + " document.querySelector('.editor-toolbar button.non-owner-condition').click();"
+                    + " cm.replaceRange(' See ', {line: cm.lastLine()}); cm.setCursor({line: cm.lastLine()});"
+                    + " document.querySelector('.editor-toolbar button.codex-link').click();"
+                    + " document.querySelector('[data-link-area]').value = 'spells';"
+                    + " const search = document.querySelector('[data-link-search]'); search.value = 'Editorial spell';"
+                    + " search.dispatchEvent(new Event('input', {bubbles: true})); return 'ok'; })()");
+            browser.await("document.querySelector('[data-link-results] [data-codex-link]')");
+            assertThat(browser.eval("[...document.querySelectorAll('[data-link-results] [data-codex-link]')]"
+                    + ".map(b => b.dataset.codexLink).join(',')")).isEqualTo("<spell:editorial-spell-4>,<spell:editorial-spell-5>,"
+                    + "<spell:editorial-spell-6>,<spell:editorial-spell-7>");
+            browser.eval("(() => { document.querySelector('[data-link-results] [data-codex-link=\"<spell:editorial-spell-5>\"]').click();"
+                    + " const cm = " + EDITOR + ".codemirror; cm.replaceRange('.', {line: cm.lastLine()}); return 'ok'; })()");
+            assertThat(browser.eval(EDITOR + ".value()")).isEqualTo(source);
+            assertThat(text(7)).isEqualTo(SOURCE);
+
+            preview(browser);
+            assertThat(browser.eval("document.getElementById('editorial-preview').innerHTML")).contains("purchase teaser")
+                    .doesNotContain("read this.");
+            assertThat(toggles(browser)).isEqualTo(A + ":false," + B + ":false");
+            toggle(browser, A, "Others read this.");
+            assertThat(prose(browser)).doesNotContain("Owners read this.");
+            toggle(browser, B, "Owners read this.");
+            assertThat(prose(browser)).doesNotContain("Others read this.").contains("href=\"/spells/editorial-spell-5\"");
+            assertThat(toggles(browser)).isEqualTo(A + ":true," + B + ":true");
+
+            browser.eval(EDITOR + ".value(" + quoted(source + " " + SLOW) + ")");
+            browser.eval("document.getElementById('editorial-preview-button').click()");
+            browser.eval(EDITOR + ".value(" + quoted(source) + ")");
+            browser.eval("document.getElementById('editorial-preview-button').click()");
+            browser.await("!document.getElementById('editorial-preview').classList.contains('editorial-preview-stale')"
+                    + " && document.querySelector('#editorial-preview .editorial-preview-prose')");
+            Thread.sleep(LATE_MILLIS * 2);
+            assertThat(browser.eval("document.getElementById('editorial-preview').innerHTML")).doesNotContain(SLOW)
+                    .contains("Owners read this.");
+            assertThat(toggles(browser)).isEqualTo(A + ":true," + B + ":true");
+            assertThat(browser.eval(EDITOR + ".value()")).isEqualTo(source);
+            assertThat(browser.eval("localStorage.length")).isEqualTo("0");
+            assertThat(browser.eval("JSON.stringify(Object.assign({}, sessionStorage))")).doesNotContain("read this")
+                    .doesNotContain(B);
+            assertThat(text(7)).isEqualTo(SOURCE);
+            assertThat(readerView(7).getStatus()).isEqualTo(403);
+            assertThat(readerView(7, A).getContentAsString()).contains("Alternative.").doesNotContain("read this.");
+
+            browser.eval("document.getElementById('editorial-save').click()");
+            browser.await("document.getElementById('editorial-saved') && " + EDITOR);
+            assertThat(text(7)).isEqualTo(source);
+            assertThat(browser.eval(EDITOR + ".value()")).isEqualTo(source);
+            preview(browser);
+            assertThat(toggles(browser)).isEqualTo(A + ":false," + B + ":false");
+            toggle(browser, A, "Others read this.");
+            String nonOwner = prose(browser);
+            toggle(browser, B, "Owners read this.");
+            String owner = prose(browser);
+
+            reader = owner(A);
+            browser.navigate(base + "/spells/" + spell(7));
+            String readerOfA = readerProse(browser, "read this.");
+            reader = owner(A, B);
+            browser.navigate(base + "/spells/" + spell(7));
+            String readerOfBoth = readerProse(browser, "read this.");
+            reader = null;
+            assertThat(nonOwner).isEqualTo(readerOfA).contains("Alternative.").contains("Others read this.")
+                    .doesNotContain("Owne");
+            assertThat(owner).isEqualTo(readerOfBoth).contains("Owned passage.").contains("Owners read this.")
+                    .doesNotContain("Alternative.").doesNotContain("Others");
+            assertThat(readerView(7).getStatus()).isEqualTo(403);
+        } finally {
+            reader = null;
+        }
+    }
+
+    @Test
+    void previewsDenyOutOfScopeDraftsAndIrrelevantOrUnauthorizedOwnership() throws Exception {
+        List<String> before = List.of(text(3), text(4), text(5));
+        var aOnly = browserLogin(mvc, "browser-a-only-simulation", List.of(editorRole(A)));
+        String page = mvc.perform(get("/admin/catalog/spells/" + spell(4)).session(aOnly)).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(page).contains("data-marker-publication").contains("<option value=\"" + A + "\"")
+                .doesNotContain("<option value=\"" + B + "\"");
+
+        String draft = "Simulated draft words";
+        for (String owned : List.of("", A)) {
+            var hidden = simulate(aOnly, 5, draft, owned);
+            assertThat(hidden.getStatus()).isEqualTo(404);
+            assertThat(hidden.getContentAsString()).doesNotContain("Simulated reader").doesNotContain(draft)
+                    .doesNotContain(OWNED);
+        }
+        var readable = simulate(aOnly, 4, draft, A);
+        assertThat(readable.getStatus()).isEqualTo(200);
+        assertThat(readable.getContentAsString()).contains(draft).contains("value=\"" + A + "\"").contains("checked");
+        for (String owned : List.of(B, "core-rulebook", "unknown-publication")) {
+            var refused = simulate(aOnly, 4, draft, owned);
+            assertThat(refused.getStatus()).as(owned).isEqualTo(403);
+            assertThat(refused.getContentAsString()).contains("cannot be previewed").doesNotContain(draft)
+                    .doesNotContain(OWNED);
+        }
+
+        var chief = browserLogin(mvc, "browser-chief-simulation", List.of(CHIEF));
+        assertThat(simulate(chief, 3, null, "").getContentAsString()).contains("Alternative.")
+                .doesNotContain("Owned passage").contains("value=\"" + B + "\"").doesNotContain("value=\"" + A + "\"")
+                .doesNotContain("value=\"core-rulebook\"");
+        assertThat(simulate(chief, 3, null, B).getContentAsString()).contains("Owned passage.")
+                .doesNotContain("Alternative.");
+        for (String owned : List.of(A, "core-rulebook")) {
+            var irrelevant = simulate(chief, 3, null, owned);
+            assertThat(irrelevant.getStatus()).as(owned).isEqualTo(403);
+            assertThat(irrelevant.getContentAsString()).contains("cannot be previewed").doesNotContain("passage");
+        }
+        assertThat(List.of(text(3), text(4), text(5))).isEqualTo(before);
+    }
+
+    private org.springframework.mock.web.MockHttpServletResponse simulate(MockHttpSession editor, int slot, String draft,
+                                                                          String owned) throws Exception {
+        var request = post("/admin/catalog/spells/" + spell(slot) + "/preview").session(editor).with(csrf())
+                .header("HX-Request", "true").param("revision", "0");
+        if (draft != null) {
+            request.param("values.text", draft);
+        }
+        if (!owned.isEmpty()) {
+            request.param(OWNED, owned);
+        }
+        return mvc.perform(request).andReturn().getResponse();
+    }
+
+    private static RequestPostProcessor owner(String... codexIds) {
+        return user("browser-reader-" + String.join("-", codexIds)).authorities(Arrays.stream(codexIds)
+                .map(id -> new SimpleGrantedAuthority("ROLE_" + id)).toList());
+    }
+
+    private org.springframework.mock.web.MockHttpServletResponse readerView(int slot, String... codexIds)
+            throws Exception {
+        var request = get("/spells/" + spell(slot));
+        if (codexIds.length > 0) {
+            request.with(owner(codexIds));
+        }
+        return mvc.perform(request).andReturn().getResponse();
+    }
+
+    private static void preview(CdpBrowser browser) {
+        browser.eval("document.getElementById('editorial-preview-button').click()");
+        browser.await("document.querySelector('#editorial-preview .editorial-preview-card')"
+                + " && !document.getElementById('editorial-preview').classList.contains('editorial-preview-stale')"
+                + " && document.querySelector('#editorial-preview input[name=\"" + OWNED + "\"]')");
+    }
+
+    private static void toggle(CdpBrowser browser, String codexId, String expected) {
+        browser.eval("document.getElementById('preview-owned-" + codexId + "').click()");
+        browser.await("!document.getElementById('editorial-preview').classList.contains('editorial-preview-stale')"
+                + " && document.getElementById('preview-owned-" + codexId + "')?.checked"
+                + " && document.querySelector('#editorial-preview .editorial-preview-prose')"
+                + " && document.querySelector('#editorial-preview .editorial-preview-prose').innerHTML.includes("
+                + quoted(expected) + ")");
+    }
+
+    private static String toggles(CdpBrowser browser) {
+        return browser.eval("[...document.querySelectorAll('#editorial-preview input[name=\"" + OWNED + "\"]')]"
+                + ".map(i => i.value + ':' + i.checked).join(',')");
+    }
+
+    private static String prose(CdpBrowser browser) {
+        return browser.eval("document.querySelector('#editorial-preview .editorial-preview-prose').innerHTML");
+    }
+
+    private static String readerProse(CdpBrowser browser, String marker) {
+        browser.await("document.readyState === 'complete' && [...document.querySelectorAll('.codex-prose')]"
+                + ".some(e => e.innerHTML.includes(" + quoted(marker) + "))");
+        return browser.eval("[...document.querySelectorAll('.codex-prose')].map(e => e.innerHTML)"
+                + ".find(h => h.includes(" + quoted(marker) + "))");
+    }
+
     private static void awaitEditor(CdpBrowser browser) {
         browser.await("document.readyState === 'complete' && document.querySelector('.EasyMDEContainer') && " + EDITOR);
     }
@@ -231,9 +441,14 @@ class EditorialEditorBrowserIT extends EditorialTestSupport {
             if (body.length > 0) {
                 builder.content(body);
             }
+            if (new String(body, java.nio.charset.StandardCharsets.UTF_8).contains(SLOW)) {
+                Thread.sleep(LATE_MILLIS);
+            }
             MockHttpServletResponse response;
             synchronized (this) {
-                if (session != null) {
+                if (reader != null && !path.startsWith("/admin")) {
+                    builder.with(reader);
+                } else if (session != null) {
                     builder.session(session);
                 }
                 response = mvc.perform(builder).andReturn().getResponse();

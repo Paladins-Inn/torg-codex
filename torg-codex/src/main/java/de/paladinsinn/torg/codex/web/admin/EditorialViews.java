@@ -94,11 +94,13 @@ public final class EditorialViews {
      * @param values repeated values of a list
      * @param options selectable options such as assignable publications
      * @param relation the members, search and selections of a relationship
+     * @param markers publications a Markdown field may name in a DRM condition (Codex ID and label)
+     * @param links categories of Codex link targets of a Markdown field (path segment and label)
      */
     @lombok.Builder
     public record Input(String kind, String name, String id, String label, String value, List<String> choices,
                         List<Row> rows, List<Column> columns, List<String> values, List<Option> options,
-                        Relation relation) {
+                        Relation relation, List<Option> markers, List<Option> links) {
         public Input {
             value = value == null ? "" : value;
             choices = choices == null ? List.of() : List.copyOf(choices);
@@ -106,6 +108,33 @@ public final class EditorialViews {
             columns = columns == null ? List.of() : List.copyOf(columns);
             values = values == null ? List.of() : List.copyOf(values);
             options = options == null ? List.of() : List.copyOf(options);
+            markers = markers == null ? List.of() : List.copyOf(markers);
+            links = links == null ? List.of() : List.copyOf(links);
+        }
+    }
+
+    /**
+     * Guided Codex markup of Markdown fields.
+     * @param markers publications the editor may name in a DRM condition (Codex ID and label)
+     * @param links categories of Codex link targets (path segment and label)
+     */
+    public record Authoring(List<Option> markers, List<Option> links) {
+        public static final Authoring NONE = new Authoring(List.of(), List.of());
+
+        public Authoring {
+            markers = List.copyOf(markers);
+            links = List.copyOf(links);
+        }
+    }
+
+    /**
+     * One page of Codex link targets the editor may read, for guided link insertion.
+     * @param options targets with the complete Codex reference as value
+     * @param more whether more targets match the search
+     */
+    public record Links(List<Option> options, boolean more) {
+        public Links {
+            options = List.copyOf(options);
         }
     }
 
@@ -176,10 +205,23 @@ public final class EditorialViews {
      * Rendered simulated-reader preview.
      * @param visibility {@code READABLE}, {@code TEASER}, {@code HIDDEN} or {@code UNAVAILABLE}
      * @param products simulated reader products
+     * @param ownerships ownership switches of the draft's publications: Codex ID, label and whether owned
      * @param sections rendered sections
      * @param problems reasons why no preview could be rendered
      */
-    public record Preview(String visibility, List<String> products, List<Section> sections, List<String> problems) {
+    public record Preview(String visibility, List<String> products, List<Option> ownerships, List<Section> sections,
+                          List<String> problems) {
+        public Preview {
+            products = List.copyOf(products);
+            ownerships = List.copyOf(ownerships);
+            sections = List.copyOf(sections);
+            problems = List.copyOf(problems);
+        }
+
+        /** A preview that could not be rendered, with safe reasons. */
+        public static Preview unavailable(List<String> problems) {
+            return new Preview("UNAVAILABLE", List.of(), List.of(), List.of(), problems);
+        }
     }
 
     /**

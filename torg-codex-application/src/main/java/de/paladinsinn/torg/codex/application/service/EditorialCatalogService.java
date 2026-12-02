@@ -8,10 +8,13 @@ import de.paladinsinn.torg.codex.application.port.out.EditorialPermissionsPort;
 import de.paladinsinn.torg.codex.application.port.out.EditorialPublicationRegistry;
 import de.paladinsinn.torg.codex.application.port.out.EditorialReferenceLookup;
 import de.paladinsinn.torg.codex.domain.access.EditorialScope;
+import de.paladinsinn.torg.codex.domain.access.OwnedProducts;
 import de.paladinsinn.torg.codex.domain.catalog.CatalogArea;
+import de.paladinsinn.torg.codex.domain.markup.ConditionalBlockProcessor;
 import de.paladinsinn.torg.codex.domain.markup.EntityType;
 import de.paladinsinn.torg.codex.domain.model.CatalogEntry;
 import de.paladinsinn.torg.codex.domain.model.Cosm;
+import de.paladinsinn.torg.codex.domain.model.ProductBoundEntry;
 import de.paladinsinn.torg.codex.domain.model.Publication;
 import lombok.RequiredArgsConstructor;
 
@@ -23,6 +26,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -38,12 +42,20 @@ import java.util.function.Function;
  * resources, which grants nobody access by itself. Collection memberships change through UUID deltas, on the
  * collection or on the member (FR-019), that {@link EditorialRelationships} validates for the edited record and
  * every affected record; they are saved in the same transaction as the edited record.
+ *
+ * <p>Markup is checked with {@link EditorialMarkupValidator} for typed source and guided insertions alike; a new
+ * condition naming a publication outside the caller's scope is denied with its field and construct position. Marker
+ * choices offer only the publications the caller may write (never the free tier), and Codex link choices only records
+ * of the target category the caller may read editorially, each with the complete reference to insert. For the
+ * browser preview, {@link #simulation} names the publications whose ownership may be simulated for an authorized
+ * draft: those it assigns or names in a condition, within the caller's grants.
  */
 @RequiredArgsConstructor
 public final class EditorialCatalogService implements EditorialCatalog {
     private static final Set<CatalogArea> CHIEF_ONLY = EnumSet.of(CatalogArea.PUBLICATION, CatalogArea.ARTICLE,
             CatalogArea.TAG);
     private static final Set<CatalogArea> BY_ID = EnumSet.of(CatalogArea.ITEM, CatalogArea.TAG);
+    private static final String OUT_OF_SCOPE = "The change refers to publications outside your editorial scope.";
     private final EditorialSources sources;
     private final EditorialPermissionsPort permissions;
     private final EditorialActorPort actors;
@@ -58,9 +70,22 @@ public final class EditorialCatalogService implements EditorialCatalog {
      * @param saved the stored record, or {@code null} for a creation
      * @param proposed the proposed record
      * @param relations the authorized relationship changes
+     * @param grants the caller's write grants the draft was authorized with
      */
     record Draft(CatalogArea area, CatalogEntry saved, CatalogEntry proposed,
-                 EditorialCatalogWritePort.Relations relations) {
+                 EditorialCatalogWritePort.Relations relations, EditorialScope.Grants grants) {
+    }
+
+    /**
+     * An authorized draft and the publications whose reader ownership its browser preview may simulate.
+     * @param draft the authorized and validated proposed record
+     * @param publications publications the draft assigns or names in a condition, within the caller's grants and
+     *                     without the free tier, sorted by name and UUID
+     */
+    record Simulation(CatalogEntry draft, List<Publication> publications) {
+        Simulation {
+            publications = List.copyOf(publications);
+        }
     }
 
     @Override
@@ -147,20 +172,36 @@ public final class EditorialCatalogService implements EditorialCatalog {
         CatalogArea category = area(area);
         page(query.offset(), query.limit());
         return switch (query.purpose()) {
-            case ASSIGNMENT, DRM_MARKER -> {
+            case ASSIGNMENT -> {
                 if (EditorialFields.reference(category, EditorialFields.PUBLICATIONS).isEmpty()) {
                     throw invalid("purpose", "unsupported", "This category has no publication assignments.");
                 }
-                yield publications(query);
+                yield publications(query, permissions.current(EditorialPermissionsPort.Operation.WRITE), false);
             }
+            case DRM_MARKER -> markers(category, query);
             case RELATIONSHIP -> relationship(category, query);
-            case CODEX_LINK -> throw invalid("purpose", "unsupported", "Codex link choices are not available yet.");
+            case CODEX_LINK -> links(category, query);
         };
     }
 
-    /** The authorized and validated proposed record of a draft, for the browser preview. */
-    CatalogEntry draft(String area, UUID record, Change change) {
-        return prepare(area, record, change).proposed();
+    /**
+     * Authorizes and validates a draft for the browser preview and names the publications whose ownership the
+     * preview may simulate. Nothing else is read under the simulation.
+     */
+    Simulation simulation(String area, UUID record, Change change) {
+        Draft draft = prepare(area, record, change);
+        Set<String> used = new HashSet<>();
+        if (draft.proposed() instanceof ProductBoundEntry bound && bound.products() != null) {
+            used.addAll(bound.products());
+        }
+        EditorialFields.texts(draft.proposed()).values()
+                .forEach(text -> ConditionalBlockProcessor.dependencies(text).ifPresent(used::addAll));
+        used.remove(OwnedProducts.FREE_TIER);
+        var grants = draft.grants();
+        return new Simulation(draft.proposed(), sources.publications().stream()
+                .filter(publication -> used.contains(publication.codexId()))
+                .filter(publication -> grants.chief() || grants.publicationIds().contains(publication.codexId()))
+                .sorted(Comparator.comparing(Publication::name).thenComparing(Publication::id)).toList());
     }
 
     /**
@@ -185,16 +226,22 @@ public final class EditorialCatalogService implements EditorialCatalog {
             throw EditorialCatalogException.invalid(issues);
         }
         references(category, merge.added(), issues);
-        issues.addAll(new EditorialMarkupValidator(references).validate(EditorialFields.texts(saved),
-                EditorialFields.texts(merge.proposed())));
+        List<Issue> foreign = new ArrayList<>();
+        for (Issue issue : new EditorialMarkupValidator(references).validate(EditorialFields.texts(saved),
+                EditorialFields.texts(merge.proposed()), grants, key -> EditorialFields.location(category, key))) {
+            (EditorialMarkupValidator.OUT_OF_SCOPE.equals(issue.code()) ? foreign : issues).add(issue);
+        }
         var relations = relationships.prepare(category, saved, change.relationships(), grants, issues);
         if (!issues.isEmpty()) {
             throw EditorialCatalogException.invalid(issues);
         }
-        if (!grants.allows(merge.proposed())) {
-            throw EditorialCatalogException.denied("The change refers to publications outside your editorial scope.");
+        if (!foreign.isEmpty()) {
+            throw new EditorialCatalogException(EditorialCatalogException.Reason.DENIED, OUT_OF_SCOPE, foreign);
         }
-        return new Draft(category, saved, merge.proposed(), relations);
+        if (!grants.allows(merge.proposed())) {
+            throw EditorialCatalogException.denied(OUT_OF_SCOPE);
+        }
+        return new Draft(category, saved, merge.proposed(), relations, grants);
     }
 
     private void requireCreation(CatalogArea area, EditorialScope.Grants grants) {
@@ -232,10 +279,45 @@ public final class EditorialCatalogService implements EditorialCatalog {
         }
     }
 
-    private Page publications(ChoiceQuery query) {
+    /**
+     * Publications the caller may name in a condition of a category with Markdown fields; for an existing record,
+     * the stored record is authorized first.
+     */
+    private Page markers(CatalogArea area, ChoiceQuery query) {
+        if (EditorialFields.fields(area, true, true).stream().noneMatch(field -> field.kind() == Kind.MARKDOWN)) {
+            throw invalid("purpose", "unsupported", "This category has no Markdown fields.");
+        }
         var grants = permissions.current(EditorialPermissionsPort.Operation.WRITE);
+        if (query.record() != null && !grants.allows(source(area, query.record()))) {
+            throw EditorialCatalogException.notFound();
+        }
+        return publications(query, grants, true);
+    }
+
+    /**
+     * Records of the target category the caller may read editorially, each with the complete Codex reference to
+     * insert; links do not depend on the edited record.
+     */
+    private Page links(CatalogArea target, ChoiceQuery query) {
+        EntityType type = target.productBoundType().orElseThrow(() -> invalid("purpose", "unsupported",
+                "Records of this category cannot be linked with Codex references."));
+        if (query.record() != null || query.field() != null) {
+            throw invalid(query.record() != null ? "record" : "field", "unsupported",
+                    "Codex link choices depend only on the category of the link target.");
+        }
+        var page = source(target).search(query.query(), query.offset(), query.limit());
+        List<Summary> items = new ArrayList<>();
+        for (var hit : page.items()) {
+            key(target, hit.id()).ifPresent(key -> items.add(new Summary(target.slug(), hit.id(), hit.name(),
+                    "<" + type.tag() + ":" + key + ">")));
+        }
+        return new Page(items, page.nextOffset());
+    }
+
+    private Page publications(ChoiceQuery query, EditorialScope.Grants grants, boolean markers) {
         String filter = query.query() == null ? "" : query.query().strip().toLowerCase(Locale.ROOT);
         List<Publication> allowed = sources.publications().stream()
+                .filter(publication -> !markers || !OwnedProducts.FREE_TIER.equals(publication.codexId()))
                 .filter(publication -> grants.chief() || grants.publicationIds().contains(publication.codexId()))
                 .filter(publication -> publication.name().toLowerCase(Locale.ROOT).contains(filter)
                         || publication.codexId().contains(filter))
@@ -258,19 +340,22 @@ public final class EditorialCatalogService implements EditorialCatalog {
         }
         CatalogArea target = area(prop.get().targetArea());
         if (target == CatalogArea.PUBLICATION) {
-            return publications(query);
+            return publications(query, permissions.current(EditorialPermissionsPort.Operation.WRITE), false);
         }
         var page = source(target).search(query.query(), query.offset(), query.limit());
         List<Summary> items = new ArrayList<>();
         for (var hit : page.items()) {
-            String key = BY_ID.contains(target) ? hit.id().toString()
-                    : source(target).detail(hit.id()).map(entry -> entry instanceof Cosm cosm ? cosm.slug() : entry.slug())
-                    .orElse(null);
-            if (key != null) {
-                items.add(new Summary(target.slug(), hit.id(), hit.name(), key));
-            }
+            key(target, hit.id()).ifPresent(key -> items.add(new Summary(target.slug(), hit.id(), hit.name(), key)));
         }
         return new Page(items, page.nextOffset());
+    }
+
+    /** The reference key of a readable record: its UUID, or its reader slug. */
+    private Optional<String> key(CatalogArea target, UUID id) {
+        if (BY_ID.contains(target)) {
+            return Optional.of(id.toString());
+        }
+        return source(target).detail(id).map(entry -> entry instanceof Cosm cosm ? cosm.slug() : entry.slug());
     }
 
     private static <T> Page slice(List<T> sorted, ChoiceQuery query, Function<T, Summary> summary) {

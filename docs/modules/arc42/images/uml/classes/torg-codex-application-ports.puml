@@ -363,16 +363,19 @@ class EditorialCatalogException {
 class EditorialCatalogService {
 	{field} {static} -BY_ID : Set
 	{field} {static} -CHIEF_ONLY : Set
+	{field} {static} -OUT_OF_SCOPE : String
 	{method} -actor () : UUID
 	{method}  {static} -area ( area : String ) : CatalogArea
 	{method} +choices ( area : String , query : ChoiceQuery ) : Page
 	{method} +create ( area : String , change : Change ) : Record
-	{method} ~draft ( area : String , record : UUID , change : Change ) : CatalogEntry
 	{method} +fields ( area : String , record : UUID ) : List
 	{method}  {static} -invalid ( field : String , code : String , message : String ) : EditorialCatalogException
+	{method} -key ( target : CatalogArea , id : UUID ) : Optional
+	{method} -links ( target : CatalogArea , query : ChoiceQuery ) : Page
+	{method} -markers ( area : CatalogArea , query : ChoiceQuery ) : Page
 	{method}  {static} -page ( offset : int , limit : int ) : void
 	{method} ~prepare ( area : String , id : UUID , change : Change ) : Draft
-	{method} -publications ( query : ChoiceQuery ) : Page
+	{method} -publications ( query : ChoiceQuery , grants : Grants , markers : boolean ) : Page
 	{method} +read ( area : String , id : UUID ) : Record
 	{method} -record ( entry : CatalogEntry , members : CatalogEntry , revision : long ) : Record
 	{method} -references ( area : CatalogArea , added : Map , issues : List ) : void
@@ -382,6 +385,7 @@ class EditorialCatalogService {
 	{method} -relationship ( area : CatalogArea , query : ChoiceQuery ) : Page
 	{method} -requireCreation ( area : CatalogArea , grants : Grants ) : void
 	{method} +search ( area : String , query : String , offset : int , limit : int ) : Page
+	{method} ~simulation ( area : String , record : UUID , change : Change ) : Simulation
 	{method}  {static} -slice ( sorted : List , query : ChoiceQuery , summary : Function ) : Page
 	{method} -source ( area : CatalogArea ) : Source
 	{method} -source ( area : CatalogArea , id : UUID ) : CatalogEntry
@@ -411,7 +415,7 @@ class EditorialDraftPreview {
 	{field} -conditions : ConditionalBlockProcessor
 	{field} -markup : TorgMarkupService
 	{field} -policy : CatalogAccessPolicy
-	{method} +preview ( area : String , record : UUID , change : Change ) : Rendering
+	{method} +preview ( area : String , record : UUID , change : Change , owned : Set ) : Rendering
 	{method} -sections ( draft : CatalogEntry , owned : Set ) : List
 }
 
@@ -446,6 +450,7 @@ class EditorialFields {
 	{method}  {static} -identifiers ( values : Map , issues : List ) : void
 	{method}  {static} -item () : Category
 	{method}  {static} -list ( members : Prop , unlocking : Function , text : Function , notes : Function , disableIf : Function ) : List
+	{method}  {static} ~location ( area : CatalogArea , textKey : String ) : String
 	{method}  {static} -markdown ( key : String , label : String , getter : Function ) : Prop
 	{method}  {static} ~merge ( area : CatalogArea , saved : CatalogEntry , change : Change , chief : boolean , issues : List ) : Merge
 	{method}  {static} -miracle () : Category
@@ -491,11 +496,18 @@ interface EditorialIdentityPort {
 
 
 class EditorialMarkupValidator {
+	{field} {static} -CLOSE : String
 	{field} {static} -CONDITION : Pattern
-	{method} -conditions ( field : String , before : String , after : String , issues : List ) : void
+	{field} {static} +OUT_OF_SCOPE : String
+	{method}  {static} -at ( text : String , offset : int ) : String
+	{method}  {static} -broken ( constructs : List ) : int
+	{method} -conditions ( field : String , before : String , after : String , grants : Grants , issues : List ) : void
+	{method}  {static} -first ( text : String , constructs : List , publications : Set ) : int
+	{method}  {static} -offsets ( text : String , constructs : List ) : List
 	{method}  {static} -publications ( constructs : List ) : Set
 	{method} -references ( field : String , before : String , after : String , issues : List ) : void
 	{method} +validate ( saved : Map , proposed : Map ) : List
+	{method} +validate ( saved : Map , proposed : Map , grants : Grants , location : UnaryOperator ) : List
 }
 
 
@@ -515,7 +527,7 @@ interface EditorialPermissionsPort {
 
 
 interface EditorialPreview {
-	{method}  {abstract} +preview ( area : String , record : UUID , change : Change ) : Rendering
+	{method}  {abstract} +preview ( area : String , record : UUID , change : Change , owned : Set ) : Rendering
 }
 
 
@@ -794,6 +806,19 @@ enum Operation {
 }
 
 
+class Ownership {
+	{field} -codexId : String
+	{field} -name : String
+	{field} -owned : boolean
+	{method} +codexId () : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +name () : String
+	{method} +owned () : boolean
+	{method} +toString () : String
+}
+
+
 class Page {
 	{field} -nextOffset : Integer
 	{method} +equals ( o : Object ) : boolean
@@ -923,6 +948,7 @@ class Rendering {
 	{field} -simulatedProducts : List
 	{method} +equals ( o : Object ) : boolean
 	{method} +hashCode () : int
+	{method} +ownerships () : List
 	{method} +sections () : List
 	{method} +simulatedProducts () : List
 	{method} +toString () : String
@@ -1235,6 +1261,7 @@ ReferencedEntryResolver *--  CatalogPersistencePort : referenced
 Relations "1" o-- "0..*"  Guard : guards
 Relations "1" o-- "0..*"  Membership : memberships
 Relations *--  Relations : NONE
+Rendering "1" o-- "0..*"  Ownership : ownerships
 Rendering "1" o-- "0..*"  Section : sections
 Rendering *--  Visibility : visibility
 RestrictedCatalogQueryService *--  CallerProductsPort : callerProducts

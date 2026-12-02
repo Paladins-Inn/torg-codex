@@ -103,6 +103,14 @@ paths:
       - $ref: '#/components/parameters/Area'
     get:
       operationId: findEditorialChoices
+      description: |
+        Authorized choices without source, sorted by name and UUID and checked for the caller's scope before paging.
+        `assignment` lists the publications the caller may assign. `drm-marker` lists the publications the caller
+        may name in a positive or negated DRM condition of any category with Markdown fields (never the built-in free
+        tier); with `record`, the stored record is authorized first. `codex-link` lists the records of the path
+        category that the caller may read editorially, with `markupKey` holding the complete Codex reference to
+        insert (for example `<spell:fireball>`); it takes neither `record` nor `field`, and categories without
+        Codex references answer 422. `relationship` is described at `field`.
       parameters:
         - in: query
           name: purpose
@@ -110,6 +118,7 @@ paths:
           schema: { type: string, enum: [assignment, drm-marker, codex-link, relationship] }
         - in: query
           name: record
+          description: Record being edited, for `drm-marker` and `relationship`; omit for a creation.
           schema: { type: string, format: uuid }
         - in: query
           name: field
@@ -139,7 +148,10 @@ paths:
         Validates a proposed creation or update using the same scope and field rules as saving.
         For updates, authorize the stored record before validating proposed changes.
         Publication assignments must be in scope even when no DRM markers are present;
-        positive and negated markers add publication scope requirements.
+        positive and negated markers add publication scope requirements. New or changed malformed or nested
+        conditions, conditions naming unknown publications and unresolved Codex references answer 422; a new
+        condition naming a publication outside the caller's scope answers 403. Issues name the field and the line
+        and column of the affected construct, never its source or target.
         Does not render HTML, simulate ownership, echo source, or persist the draft.
       requestBody:
         required: true
