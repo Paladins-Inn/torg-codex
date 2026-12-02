@@ -90,4 +90,33 @@ A judge has access to all data and can block, unblock and delete almost any data
 | Full access. Nothing is hidden or impossible for admin level.
 |===
 
+== Catalog editorial credentials
+
+The `editorial` Spring profile in `application.yaml` configures two standard
+`spring.security.oauth2.client.registration` entries and one Keycloak provider.
+Without editorial configuration both admin surfaces deny access; reader API-key
+login needs no OIDC provider. Supply `EDITORIAL_ISSUER` (the HTTPS realm issuer),
+`EDITORIAL_BROWSER_CLIENT_ID`, `EDITORIAL_BROWSER_CLIENT_SECRET`,
+`EDITORIAL_API_AUDIENCE`, and `EDITORIAL_PROTECTION_CLIENT_SECRET` from deployment
+configuration. Do not put secrets in source control.
+
+* `editorial` is a confidential authorization-code client. Register its exact
+  callback `{baseUrl}/admin/login/oauth2/code/editorial` with Keycloak.
+  Configure `resource_access.<API-client-id>.roles` in its signed ID token and
+  include the API audience in its access token.
+* `editorial-protection` is the resource server's confidential service-account
+  registration. Its client ID must be listed in
+  `spring.security.oauth2.resourceserver.jwt.audiences`. Grant its service account
+  `uma_protection`; keep the same realm issuer for OIDC and JWT validation.
+* The API accepts signed, unexpired `typ=Bearer` access tokens (including RPTs),
+  never ID tokens. Only exact client roles count: `ROLE_CHIEF_EDITOR`, or
+  `ROLE_EDITOR_<codex-id>` for registered publications. Configure each publication
+  resource with `publication:read` and `publication:write` policies. Provisioning
+  a resource ID in the catalog grants no permission.
+* The browser exchanges the caller's access token for scoped permissions in one
+  batch per catalog operation. The API returns a `401` UMA ticket for plain
+  scoped tokens; exchange it at the realm token endpoint and retry with the RPT.
+  A browser role snapshot ends at the earlier of ID-token and access-token
+  expiry. A refresh alone does not extend it; restart OIDC login.
+
 <<<

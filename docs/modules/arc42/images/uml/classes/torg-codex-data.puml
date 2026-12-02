@@ -135,6 +135,59 @@ class DifficultyNumber {
 }
 
 
+class EditorialAudit {
+	{field} -action : String
+	{field} -actorId : UUID
+	{field} -id : Long
+	{field} -occurredAt : Instant
+	{field} -resultingRevision : Long
+	{field} -targetCategory : String
+	{field} -targetId : UUID
+}
+
+
+interface EditorialAuditRepository {
+	{method}  {abstract} +countByActorId ( actorId : UUID ) : long
+	{method}  {abstract} +save ( audit : EditorialAudit ) : EditorialAudit
+}
+
+
+class EditorialIdentity {
+	{field} -closedAt : Instant
+	{field} +displayName : String
+	{field} -id : UUID
+	{field} -issuer : String
+	{field} -purgeAfter : Instant
+	{field} -retentionHold : boolean
+	{field} -subject : String
+}
+
+
+interface EditorialIdentityRepository {
+	{method}  {abstract} +close ( account : UUID , now : Instant , deadline : Instant ) : int
+	{method}  {abstract} +existsByDisplayName ( displayName : String ) : boolean
+	{method}  {abstract} +existsByDisplayNameAndIdNot ( displayName : String , id : UUID ) : boolean
+	{method}  {abstract} +findByIssuerAndSubject ( issuer : String , subject : String ) : Optional
+	{method}  {abstract} +purge ( now : Instant ) : int
+	{method}  {abstract} +setHold ( account : UUID , held : boolean ) : int
+}
+
+
+class EditorialJobPersistence {
+}
+
+
+class EditorialPublicationResource {
+	{field} -publicationId : UUID
+	{field} -resourceId : String
+}
+
+
+interface EditorialPublicationResourceRepository {
+	{method}  {abstract} +registered ( ids : Set ) : List
+}
+
+
 annotation EnableTorgData
 
 class EncodedListTokenizer {
@@ -207,6 +260,21 @@ class JpaCosmPersistenceAdapter {
 	{method} +findAll () : List
 	{method} +findByCosm ( cosm : String ) : List
 	{method} +findById ( id : UUID ) : Optional
+}
+
+
+class JpaEditorialIdentityAdapter {
+	{field} {static} -MAX_ATTEMPTS : int
+	{method} -create ( issuer : String , subject : String , preferredUsername : String ) : EditorialIdentity
+	{method} +displayName ( editor : UUID ) : Optional
+	{method} -initialDisplayName ( issuer : String , subject : String , preferredUsername : String ) : String
+	{method} +resolveActive ( verifiedIssuer : String , verifiedSubject : String , preferredUsername : String ) : Optional
+}
+
+
+class JpaEditorialPublicationResourceAdapter {
+	{method} +register ( publicationId : UUID , resourceId : String ) : void
+	{method} +registered ( codexIds : Set ) : Map
 }
 
 
@@ -315,6 +383,12 @@ class JpaVehiclePersistenceAdapter {
 	{method} +findAll () : List
 	{method} +findByCosm ( cosm : String ) : List
 	{method} +findById ( id : UUID ) : Optional
+}
+
+
+interface Mapping {
+	{method}  {abstract} +getCodexId () : String
+	{method}  {abstract} +getResourceId () : String
 }
 
 
@@ -875,6 +949,7 @@ Cosm --|>  TorgEntity
 CosmEntityMapperImpl -->  ValueObjectMapper : valueObjectMapper
 CosmEntityMapperImpl ..|>  CosmEntityMapper
 DatabaseChangeLog -->  DatabaseChangeLogId : changeLogId
+EditorialPublicationResource -->  Publication :  @OneToOne\npublication
 Item --|>  TorgEntity
 ItemEntityMapperImpl -->  ValueObjectMapper : valueObjectMapper
 ItemEntityMapperImpl ..|>  ItemEntityMapper
@@ -885,6 +960,9 @@ JpaCatalogReferenceAdapter *--  CosmRepository : cosmRepository
 JpaCatalogReferenceAdapter *--  PublicationRepository : publicationRepository
 JpaCosmPersistenceAdapter *--  CosmEntityMapper : mapper
 JpaCosmPersistenceAdapter *--  CosmRepository : repository
+JpaEditorialIdentityAdapter *--  EditorialIdentityRepository : identities
+JpaEditorialPublicationResourceAdapter *--  EditorialPublicationResourceRepository : resources
+JpaEditorialPublicationResourceAdapter *--  PublicationRepository : publications
 JpaItemPersistenceAdapter *--  ItemEntityMapper : mapper
 JpaItemPersistenceAdapter *--  ItemRepository : repository
 JpaMiracleListPersistenceAdapter *--  MiracleListEntityMapper : mapper

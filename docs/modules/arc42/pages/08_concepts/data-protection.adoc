@@ -25,6 +25,29 @@ The user may check this logfile via Web UI.
 **Retention Time:** The audit log is preserved for the whole existence of an account.
 It will be deleted with the removal of the account.
 
+=== Editorial operations
+
+Each editor is mapped to a local UUID through a unique `(issuer, subject)` pair.
+The verified OIDC `issuer` and `subject` are stored unencrypted.
+They are a pseudonymous identifier, not credentials: neither can be used to sign in without the identity provider's secrets, which Torg Codex never holds. ADR-009 field encryption therefore does not apply.
+The pair is still personal data and follows the retention rules above.
+
+After running `db-updater`, the database owner provisions the audit view role
+with `operations/postgresql/provision-audit-reviewer.sql` from `torg-codex-data`.
+Grant `torg_editorial_audit_reviewer` only to authorized operational reviewers
+with no other catalog privileges. It permits `SELECT` on
+`torg_editorial_audit_review`, not on the identity or audit tables.
+
+Run the application image as a one-shot Job with
+`--torg.codex.job=editorial-account-close`, `editorial-account-hold` or
+`editorial-account-release` and `--torg.codex.job.account=<local UUID>`.
+Schedule `--torg.codex.job=editorial-account-purge` without an account argument.
+Restrict execution and deployment credentials to authorized operators. Closure
+blocks the account immediately; removing an IdP role does not close it. The
+three-year deadline uses the UTC calendar. Purge skips holds and deletes the
+identity and its audit together without deleting catalog content. Failure or
+an unknown job returns a nonzero process status; no job starts a web server.
+
 == Public Data
 
 All data entered into the system is to be considered public data.

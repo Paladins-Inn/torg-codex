@@ -1,0 +1,46 @@
+package de.paladinsinn.torg.codex.data.adapter.out.persistence;
+
+import de.paladinsinn.torg.codex.application.port.out.EditorialPublicationResources;
+import de.paladinsinn.torg.codex.data.repository.EditorialPublicationResourceRepository;
+import de.paladinsinn.torg.codex.data.repository.PublicationRepository;
+import de.paladinsinn.torg.codex.data.model.EditorialPublicationResource;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+@Repository
+@RequiredArgsConstructor
+public class JpaEditorialPublicationResourceAdapter implements EditorialPublicationResources {
+    private final EditorialPublicationResourceRepository resources;
+    private final PublicationRepository publications;
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, String> registered(Set<String> codexIds) {
+        if (codexIds.isEmpty()) {
+            return Map.of();
+        }
+        return resources.registered(codexIds).stream().collect(Collectors.toUnmodifiableMap(
+                EditorialPublicationResourceRepository.Mapping::getCodexId,
+                EditorialPublicationResourceRepository.Mapping::getResourceId));
+    }
+
+    @Override
+    @Transactional
+    public void register(UUID publicationId, String resourceId) {
+        if (resourceId == null || resourceId.isBlank() || resourceId.contains("#")) {
+            throw new IllegalArgumentException("Invalid resource identifier");
+        }
+        var existing = resources.findById(publicationId);
+        if (existing.isEmpty()) {
+            resources.save(new EditorialPublicationResource(publications.getReferenceById(publicationId), resourceId));
+        } else if (!existing.get().getResourceId().equals(resourceId)) {
+            throw new IllegalStateException("Publication already registered with a different resource");
+        }
+    }
+}

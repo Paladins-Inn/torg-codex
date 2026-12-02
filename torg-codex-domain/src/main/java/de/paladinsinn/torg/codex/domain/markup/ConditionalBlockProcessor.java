@@ -26,6 +26,8 @@
 package de.paladinsinn.torg.codex.domain.markup;
 
 
+import java.util.HashSet;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -34,10 +36,31 @@ public class ConditionalBlockProcessor {
 
     private static final int CONTENT_GROUP = 3;
 
-    private static final Pattern IF_BLOCK = Pattern.compile(
-            "<IF:(!?)([a-z0-9-]+)>([\\s\\S]*?)</IF>",
-            Pattern.DOTALL
-);
+    private static final String OPEN = "<IF:(!?)([a-z0-9-]+)>";
+    private static final String CLOSE = "</IF>";
+    private static final Pattern IF_BLOCK = Pattern.compile(OPEN + "([\\s\\S]*?)" + CLOSE);
+    private static final Pattern TOKEN = Pattern.compile(OPEN + "|" + CLOSE + "|(?i:<\\s*/?\\s*IF\\b)");
+
+    /**
+     * Finds all dependencies in uncensored source. Legacy syntax for which the reader has no
+     * unambiguous single-block interpretation is not safe for a scoped editor.
+     */
+    public static Optional<Set<String>> dependencies(String text) {
+        Set<String> products = new HashSet<>();
+        boolean inside = false;
+        Matcher tokens = TOKEN.matcher(text == null ? "" : text);
+        while (tokens.find()) {
+            if (!inside && tokens.group(2) != null) {
+                products.add(tokens.group(2));
+                inside = true;
+            } else if (inside && CLOSE.equals(tokens.group())) {
+                inside = false;
+            } else {
+                return Optional.empty();
+            }
+        }
+        return inside ? Optional.empty() : Optional.of(Set.copyOf(products));
+    }
 
     /**
      * Resolves conditional blocks according to the products owned by the current user.

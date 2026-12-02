@@ -1,11 +1,12 @@
 package de.paladinsinn.torg.codex.web.admin;
 
 import de.paladinsinn.torg.codex.TestcontainersConfiguration;
+import jakarta.persistence.EntityManager;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.jdbc.Sql;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -14,23 +15,22 @@ import static org.springframework.test.context.jdbc.Sql.ExecutionPhase.BEFORE_TE
 
 /** Smoke test for the editorial SQL fixtures against the catalog schema without imports. */
 @Import(TestcontainersConfiguration.class)
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 @SpringBootTest(properties = "spring.liquibase.change-log=classpath:liquibase/catalog-schema-only.yaml")
 @Sql(scripts = {"/sql/editorial-fixture-suite.sql", "/sql/editorial-fixture-keys.sql",
         "/sql/editorial-catalog-seed.sql"}, executionPhase = BEFORE_TEST_CLASS)
 @Sql(scripts = {"/sql/editorial-fixture-suite.sql", "/sql/editorial-fixture-keys.sql",
         "/sql/editorial-catalog-cleanup.sql"}, executionPhase = AFTER_TEST_CLASS)
 class EditorialFixtureIT {
-    @Autowired
-    private JdbcTemplate jdbc;
+    private final EntityManager entities;
 
     @Test
     void suppliesSharedSpellsWithAndWithoutMarkerDependencies() {
-        assertThat(jdbc.queryForList("""
-                SELECT s.text FROM torg_spell s
-                JOIN torg_spell_products a ON a.spell_id = s.id AND a.product = 'fixture-a'
-                JOIN torg_spell_products b ON b.spell_id = s.id AND b.product = 'fixture-b'
+        assertThat(entities.createQuery("""
+                SELECT s.text FROM Spell s
+                WHERE 'fixture-a' MEMBER OF s.products AND 'fixture-b' MEMBER OF s.products
                 ORDER BY s.name
-                """, String.class)).containsExactly("Plain draft.",
+                """, String.class).getResultList()).containsExactly("Plain draft.",
                 "Draft. <IF:fixture-b>Owned passage.</IF><IF:!fixture-b>Alternative.</IF>");
     }
 }

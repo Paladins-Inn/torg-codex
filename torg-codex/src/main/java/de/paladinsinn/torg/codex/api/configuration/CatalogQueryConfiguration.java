@@ -25,6 +25,9 @@
 
 package de.paladinsinn.torg.codex.api.configuration;
 
+import de.paladinsinn.torg.codex.application.port.out.EditorialPermissionsPort;
+import de.paladinsinn.torg.codex.domain.access.EditorialScope;
+import org.springframework.beans.factory.ObjectProvider;
 import de.paladinsinn.torg.codex.data.adapter.out.persistence.JpaCatalogReferenceAdapter;
 import de.paladinsinn.torg.codex.data.adapter.out.persistence.JpaArticlePersistenceAdapter;
 import de.paladinsinn.torg.codex.data.adapter.out.persistence.JpaCosmPersistenceAdapter;
@@ -119,6 +122,7 @@ public class CatalogQueryConfiguration {
     private final CallerProductsPort callerProducts;
     private final CatalogAccessObserver observer;
     private final CatalogUsageObserver usageObserver;
+    private final ObjectProvider<EditorialPermissionsPort> editorialProvider;
     private final CatalogAccessPolicy policy = new CatalogAccessPolicy();
 
     @Bean
@@ -150,7 +154,7 @@ public class CatalogQueryConfiguration {
             MiracleListRepository repository, MiracleListEntityMapper mapper,
             MiracleRepository miracleRepository, MiracleEntityMapper miracleMapper) {
         return RestrictedCatalogQueryService.withReferences(EntityType.MIRACLE_LIST,
-                new JpaMiracleListPersistenceAdapter(repository, mapper), callerProducts, observer, policy,
+                new JpaMiracleListPersistenceAdapter(repository, mapper), accessPorts(), observer, policy,
                 new ReferencedEntryResolver<>(new JpaMiraclePersistenceAdapter(miracleRepository, miracleMapper), observer, policy),
                 usageObserver);
     }
@@ -178,7 +182,7 @@ public class CatalogQueryConfiguration {
             PowerListRepository repository, PowerListEntityMapper mapper,
             PowerRepository powerRepository, PowerEntityMapper powerMapper) {
         return RestrictedCatalogQueryService.withReferences(EntityType.POWER_LIST,
-                new JpaPowerListPersistenceAdapter(repository, mapper), callerProducts, observer, policy,
+                new JpaPowerListPersistenceAdapter(repository, mapper), accessPorts(), observer, policy,
                 new ReferencedEntryResolver<>(new JpaPowerPersistenceAdapter(powerRepository, powerMapper), observer, policy),
                 usageObserver);
     }
@@ -212,7 +216,7 @@ public class CatalogQueryConfiguration {
             SpellListRepository repository, SpellListEntityMapper mapper,
             SpellRepository spellRepository, SpellEntityMapper spellMapper) {
         return RestrictedCatalogQueryService.withReferences(EntityType.SPELL_LIST,
-                new JpaSpellListPersistenceAdapter(repository, mapper), callerProducts, observer, policy,
+                new JpaSpellListPersistenceAdapter(repository, mapper), accessPorts(), observer, policy,
                 new ReferencedEntryResolver<>(new JpaSpellPersistenceAdapter(spellRepository, spellMapper), observer, policy),
                 usageObserver);
     }
@@ -246,6 +250,16 @@ public class CatalogQueryConfiguration {
 
     private <T extends ProductBoundEntry> RestrictedCatalogQuery<T> restricted(
             EntityType area, CatalogPersistencePort<T> persistence) {
-        return new RestrictedCatalogQueryService<>(area, persistence, callerProducts, observer, policy, usageObserver);
+        return new RestrictedCatalogQueryService<>(area, persistence, callerProducts, observer, policy, usageObserver,
+                editorialPermissions());
+    }
+
+    private EditorialPermissionsPort editorialPermissions() {
+        // Non-web jobs have no credential context.
+        return editorialProvider.getIfAvailable(() -> operation -> EditorialScope.Grants.NONE);
+    }
+
+    private RestrictedCatalogQueryService.AccessPorts accessPorts() {
+        return new RestrictedCatalogQueryService.AccessPorts(callerProducts, editorialPermissions());
     }
 }

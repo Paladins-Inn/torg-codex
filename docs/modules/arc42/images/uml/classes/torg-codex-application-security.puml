@@ -166,6 +166,21 @@ class DriveThruUserService {
 }
 
 
+class EditorialSecurityConfig {
+	{field} {static} -API_CHAIN_ORDER : int
+	{field} {static} -CONNECT_TIMEOUT : Duration
+	{field} {static} -READ_TIMEOUT : Duration
+	{field} {static} -START : String
+	{field} -provider : EditorialProvider
+	{method} -browserUser ( req : OidcUserRequest , permissions : KeycloakEditorialPermissions ) : EditorialBrowserUser
+	{method}  {static} -disabled ( http : HttpSecurity , status : int ) : SecurityFilterChain
+	{method} ~editorialApi ( http : HttpSecurity , permissions : KeycloakEditorialPermissions ) : SecurityFilterChain
+	{method} ~editorialBrowser ( http : HttpSecurity , permissions : KeycloakEditorialPermissions , uiCors : CorsConfigurationSource ) : SecurityFilterChain
+	{method} ~editorialPermissions ( identities : EditorialIdentityPort , mappings : EditorialPublicationResources ) : KeycloakEditorialPermissions
+	{method}  {static} ~editorialProvider ( clients : ObjectProvider , decoders : ObjectProvider , resources : OAuth2ResourceServerProperties ) : EditorialProvider
+}
+
+
 annotation EnableDrivethruRPGSecurity
 
 class GenerationAwareSecurityContextRepository {
@@ -179,6 +194,23 @@ class GenerationAwareSecurityContextRepository {
 	{method} +markLoggedOut ( request : HttpServletRequest ) : void
 	{method} +saveContext ( context : SecurityContext , request : HttpServletRequest , response : HttpServletResponse ) : void
 	{method} +saveExplicitAuthentication ( authentication : Authentication , syncState : DriveThruSessionSyncState , fingerprint : ApiKeyFingerprint , request : HttpServletRequest , response : HttpServletResponse ) : void
+}
+
+
+class KeycloakEditorialPermissions {
+	{field} {static} -CHIEF : String
+	{field} {static} -EDITOR : String
+	{field} -client : RestClient
+	{field} -identities : EditorialIdentityPort
+	{field} -provider : EditorialProvider
+	{field} -publications : EditorialPublicationResources
+	{method} +current ( operation : Operation ) : Grants
+	{method}  {static} ~denied () : AccessDeniedException
+	{method} ~eligible ( auth : Authentication ) : Eligible
+	{method} ~roles ( claims : Map ) : Collection
+	{method}  {static} -scope ( op : Operation ) : String
+	{method} ~ticket ( eligible : Eligible , operation : Operation ) : String
+	{method} -tokenUri () : String
 }
 
 

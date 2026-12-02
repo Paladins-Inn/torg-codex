@@ -22,6 +22,15 @@ enum AccessDecision {
 }
 
 
+class AccessPorts {
+	{method} +editorial () : EditorialPermissionsPort
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +reader () : CallerProductsPort
+	{method} +toString () : String
+}
+
+
 class AdminNotificationController {
 	{method} +acknowledgeToasts ( ids : List , request : HttpServletRequest , response : HttpServletResponse ) : ResponseEntity
 	{method} +streamToasts ( request : HttpServletRequest , response : HttpServletResponse ) : Object
@@ -473,9 +482,11 @@ interface CatalogQuery {
 
 
 class CatalogQueryConfiguration {
+	{method} -accessPorts () : AccessPorts
 	{method} ~articleCatalogQuery ( repository : ArticleRepository , mapper : ArticleEntityMapper ) : CatalogQuery
 	{method} ~catalogReferenceQuery ( cosmRepository : CosmRepository , publicationRepository : PublicationRepository , referenceMapper : CatalogReferenceEntityMapper ) : CatalogReferenceQuery
 	{method} ~cosmCatalogQuery ( repository : CosmRepository , mapper : CosmEntityMapper ) : RestrictedCatalogQuery
+	{method} -editorialPermissions () : EditorialPermissionsPort
 	{method} ~itemCatalogQuery ( repository : ItemRepository , mapper : ItemEntityMapper ) : RestrictedCatalogQuery
 	{method} ~miracleCatalogQuery ( repository : MiracleRepository , mapper : MiracleEntityMapper ) : RestrictedCatalogQuery
 	{method} ~miracleListCatalogQuery ( repository : MiracleListRepository , mapper : MiracleListEntityMapper , miracleRepository : MiracleRepository , miracleMapper : MiracleEntityMapper ) : RestrictedCatalogQuery
@@ -818,9 +829,21 @@ class ColumnHeaderViewModel {
 }
 
 
+class CommandLineJobRunner {
+	{field} {static} -log : Logger
+	{method}  {static} +application () : SpringApplication
+	{method}  {static} +requested ( args : String[] ) : boolean
+	{method}  {static} +run ( application : SpringApplication , args : String[] ) : int
+}
+
+
 class ConditionalBlockProcessor {
+	{field} {static} -CLOSE : String
 	{field} {static} -CONTENT_GROUP : int
 	{field} {static} -IF_BLOCK : Pattern
+	{field} {static} -OPEN : String
+	{field} {static} -TOKEN : Pattern
+	{method}  {static} +dependencies ( text : String ) : Optional
 	{method} +process ( text : String , ownedProducts : Set ) : String
 }
 
@@ -1098,6 +1121,116 @@ interface DriveThruRpgProductPort {
 }
 
 
+interface EditorialAccountLifecyclePort {
+	{method}  {abstract} +close ( account : UUID , now : Instant ) : int
+	{method}  {abstract} +purge ( now : Instant ) : int
+	{method}  {abstract} +setHold ( account : UUID , held : boolean ) : int
+}
+
+
+class EditorialAudit {
+	{field} -action : String
+	{field} -actorId : UUID
+	{field} -id : Long
+	{field} -occurredAt : Instant
+	{field} -resultingRevision : Long
+	{field} -targetCategory : String
+	{field} -targetId : UUID
+}
+
+
+interface EditorialAuditRepository {
+	{method}  {abstract} +countByActorId ( actorId : UUID ) : long
+	{method}  {abstract} +save ( audit : EditorialAudit ) : EditorialAudit
+}
+
+
+class EditorialDetail {
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +source () : ProductBoundEntry
+	{method} +toString () : String
+}
+
+
+class EditorialIdentity {
+	{field} -closedAt : Instant
+	{field} +displayName : String
+	{field} -id : UUID
+	{field} -issuer : String
+	{field} -purgeAfter : Instant
+	{field} -retentionHold : boolean
+	{field} -subject : String
+}
+
+
+interface EditorialIdentityPort {
+	{method}  {abstract} +displayName ( editor : UUID ) : Optional
+	{method}  {abstract} +resolveActive ( verifiedIssuer : String , verifiedSubject : String , preferredUsername : String ) : Optional
+}
+
+
+interface EditorialIdentityRepository {
+	{method}  {abstract} +close ( account : UUID , now : Instant , deadline : Instant ) : int
+	{method}  {abstract} +existsByDisplayName ( displayName : String ) : boolean
+	{method}  {abstract} +existsByDisplayNameAndIdNot ( displayName : String , id : UUID ) : boolean
+	{method}  {abstract} +findByIssuerAndSubject ( issuer : String , subject : String ) : Optional
+	{method}  {abstract} +purge ( now : Instant ) : int
+	{method}  {abstract} +setHold ( account : UUID , held : boolean ) : int
+}
+
+
+class EditorialJobPersistence {
+}
+
+
+class EditorialPage {
+	{field} -nextOffset : Integer
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +items () : List
+	{method} +nextOffset () : Integer
+	{method} +toString () : String
+}
+
+
+interface EditorialPermissionsPort {
+	{method}  {abstract} +current ( operation : Operation ) : Grants
+}
+
+
+class EditorialPublicationResource {
+	{field} -publicationId : UUID
+	{field} -resourceId : String
+}
+
+
+interface EditorialPublicationResourceRepository {
+	{method}  {abstract} +registered ( ids : Set ) : List
+}
+
+
+interface EditorialPublicationResources {
+	{method}  {abstract} +register ( publicationId : UUID , resourceId : String ) : void
+	{method}  {abstract} +registered ( codexIds : Set ) : Map
+}
+
+
+class EditorialScope {
+}
+
+
+class EditorialSummary {
+	{field} -id : UUID
+	{field} -name : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +id () : UUID
+	{method} +name () : String
+	{method} +toString () : String
+}
+
+
 class EmbeddedReferences {
 	{field} -idsExtractor : Function
 	{field} -title : String
@@ -1297,6 +1430,22 @@ class GrantedProductEntry {
 	{method} +equals ( o : Object ) : boolean
 	{method} +hashCode () : int
 	{method} +publications () : List
+	{method} +toString () : String
+}
+
+
+class Grants {
+	{field} -chief : boolean
+	{field} -publicationIds : Set
+	{method} +allows ( entry : CatalogEntry ) : boolean
+	{method} +allowsChange ( saved : CatalogEntry , proposed : CatalogEntry ) : boolean
+	{method} -assigned ( id : String ) : boolean
+	{method} +chief () : boolean
+	{method} +equals ( o : Object ) : boolean
+	{method} -field ( value : Object ) : boolean
+	{method} -fields ( values : Object[] ) : boolean
+	{method} +hashCode () : int
+	{method} +publicationIds () : Set
 	{method} +toString () : String
 }
 
@@ -1510,6 +1659,11 @@ class ItemSummaryDto {
 }
 
 
+interface Job {
+	{method}  {abstract} +execute ( arguments : ApplicationArguments ) : int
+}
+
+
 class JpaArticlePersistenceAdapter {
 	{method} +findAll () : List
 	{method} +findByCosm ( cosm : String ) : List
@@ -1531,6 +1685,21 @@ class JpaCosmPersistenceAdapter {
 	{method} +findAll () : List
 	{method} +findByCosm ( cosm : String ) : List
 	{method} +findById ( id : UUID ) : Optional
+}
+
+
+class JpaEditorialIdentityAdapter {
+	{field} {static} -MAX_ATTEMPTS : int
+	{method} -create ( issuer : String , subject : String , preferredUsername : String ) : EditorialIdentity
+	{method} +displayName ( editor : UUID ) : Optional
+	{method} -initialDisplayName ( issuer : String , subject : String , preferredUsername : String ) : String
+	{method} +resolveActive ( verifiedIssuer : String , verifiedSubject : String , preferredUsername : String ) : Optional
+}
+
+
+class JpaEditorialPublicationResourceAdapter {
+	{method} +register ( publicationId : UUID , resourceId : String ) : void
+	{method} +registered ( codexIds : Set ) : Map
 }
 
 
@@ -1674,6 +1843,12 @@ class LogoutTimingFilter {
 	{field} -meterRegistry : MeterRegistry
 	{method} #doFilterInternal ( request : HttpServletRequest , response : HttpServletResponse , filterChain : FilterChain ) : void
 	{method}  {static} -isLogoutSubmission ( request : HttpServletRequest ) : boolean
+}
+
+
+interface Mapping {
+	{method}  {abstract} +getCodexId () : String
+	{method}  {abstract} +getResourceId () : String
 }
 
 
@@ -2068,6 +2243,12 @@ enum NotificationSurface {
 interface NotificationTarget {
 	{method}  {static} +allAuthenticatedUsers () : NotificationTarget
 	{method}  {static} +session ( channelId : String ) : NotificationTarget
+}
+
+
+enum Operation {
+	{field} +READ
+	{field} +WRITE
 }
 
 
@@ -3060,6 +3241,8 @@ class ResolvedEntry {
 
 
 interface RestrictedCatalogQuery {
+	{method}  {abstract} +editorialDetail ( id : UUID ) : Optional
+	{method}  {abstract} +editorialSearch ( search : String , offset : int , limit : int ) : EditorialPage
 	{method}  {abstract} +findAll () : List
 	{method}  {abstract} +findByCosm ( cosm : String ) : List
 	{method}  {abstract} +findById ( id : UUID ) : EntryAccess
@@ -3069,10 +3252,13 @@ interface RestrictedCatalogQuery {
 
 
 class RestrictedCatalogQueryService {
+	{field} {static} -MAX_EDITORIAL_PAGE_SIZE : int
 	{field} -references : ReferenceFilter
 	{method} -access ( entry : ProductBoundEntry , owned : OwnedProducts , canonicalSlug : String ) : EntryAccess
 	{method} -catalogArea () : CatalogArea
 	{method} -decide ( entry : ProductBoundEntry , owned : OwnedProducts ) : AccessDecision
+	{method} +editorialDetail ( id : UUID ) : Optional
+	{method} +editorialSearch ( search : String , offset : int , limit : int ) : EditorialPage
 	{method} +findAll () : List
 	{method} +findByCosm ( cosm : String ) : List
 	{method} +findById ( id : UUID ) : EntryAccess
@@ -3080,6 +3266,7 @@ class RestrictedCatalogQueryService {
 	{method} -granted ( candidates : List , owned : OwnedProducts ) : List
 	{method} +peekAll () : List
 	{method}  {static} +withReferences ( area : EntityType , persistence : CatalogPersistencePort , callerProducts : CallerProductsPort , observer : CatalogAccessObserver , policy : CatalogAccessPolicy , resolver : ReferencedEntryResolver ) : RestrictedCatalogQueryService
+	{method}  {static} +withReferences ( area : EntityType , persistence : CatalogPersistencePort , access : AccessPorts , observer : CatalogAccessObserver , policy : CatalogAccessPolicy , resolver : ReferencedEntryResolver , usageObserver : CatalogUsageObserver ) : RestrictedCatalogQueryService
 	{method}  {static} +withReferences ( area : EntityType , persistence : CatalogPersistencePort , callerProducts : CallerProductsPort , observer : CatalogAccessObserver , policy : CatalogAccessPolicy , resolver : ReferencedEntryResolver , usageObserver : CatalogUsageObserver ) : RestrictedCatalogQueryService
 }
 
@@ -4009,6 +4196,7 @@ class TorgMappingSupport {
 
 
 class TorgMarkupService {
+	{field} {static} -CATALOG_HTML : PolicyFactory
 	{method} +render ( rawText : String , ownedProducts : Set ) : String
 }
 
@@ -4388,6 +4576,8 @@ class WebObservabilityConfiguration {
 Absent *--  CatalogArea : area
 Absent ..|>  CatalogDetailResult
 Absent ..|>  EntryAccess
+AccessPorts *--  CallerProductsPort : reader
+AccessPorts *--  EditorialPermissionsPort : editorial
 AdminNotificationController *--  WebNotificationSupport : notificationSupport
 AllAuthenticatedUsers ..|>  NotificationTarget
 Article *--  ClearanceLevel : clearanceLevel
@@ -4435,6 +4625,7 @@ CatalogEntryReference ..|>  ProductBoundEntry
 CatalogFilterCriteria "1" o-- "0..*"  GroupingDimension : groupings
 CatalogFilterCriteria *--  PublicationFilter : publication
 CatalogFilterCriteria *--  SortDirection : direction
+CatalogQueryConfiguration "1" o-- "0..*"  EditorialPermissionsPort : editorialProvider
 CatalogQueryConfiguration *--  CallerProductsPort : callerProducts
 CatalogQueryConfiguration *--  CatalogAccessObserver : observer
 CatalogQueryConfiguration *--  CatalogAccessPolicy : policy
@@ -4503,6 +4694,9 @@ DetailViewModel *--  CatalogArea : area
 DetailViewModel *--  DetailHeader : header
 DetailViewModel *--  NavContextViewModel : nav
 DetailViewModel *--  PublicationThumbnailViewModel : thumbnail
+EditorialDetail *--  ProductBoundEntry : source
+EditorialPage "1" o-- "0..*"  EditorialSummary : items
+EditorialPublicationResource -->  Publication :  @OneToOne\npublication
 EmbeddedReferences *--  CatalogArea : targetArea
 EmbeddedReferences ..|>  DetailSectionDescriptor
 EntityDetailDto "1" o-- "0..*"  PublicationRefDto : publications
@@ -4526,6 +4720,7 @@ GrantedProductEntry *--  CatalogArea : area
 GrantedProductEntry *--  CatalogCategoryDescriptor : descriptor
 GrantedProductEntry *--  ProductBoundEntry : entry
 GrantedProductEntry ..|>  CatalogDetailResult
+Grants *--  Grants : NONE
 GroupingFacetGroup "1" o-- "0..*"  FacetOption : options
 GroupingFacetGroup *--  GroupingDimension : dimension
 HomeViewModel "1" o-- "0..*"  CategoryCard : categories
@@ -4561,6 +4756,11 @@ JpaCatalogReferenceAdapter ..|>  CatalogReferencePersistencePort
 JpaCosmPersistenceAdapter *--  CosmEntityMapper : mapper
 JpaCosmPersistenceAdapter *--  CosmRepository : repository
 JpaCosmPersistenceAdapter ..|>  CatalogPersistencePort
+JpaEditorialIdentityAdapter *--  EditorialIdentityRepository : identities
+JpaEditorialIdentityAdapter ..|>  EditorialIdentityPort
+JpaEditorialPublicationResourceAdapter *--  EditorialPublicationResourceRepository : resources
+JpaEditorialPublicationResourceAdapter *--  PublicationRepository : publications
+JpaEditorialPublicationResourceAdapter ..|>  EditorialPublicationResources
 JpaItemPersistenceAdapter *--  ItemEntityMapper : mapper
 JpaItemPersistenceAdapter *--  ItemRepository : repository
 JpaItemPersistenceAdapter ..|>  CatalogPersistencePort
@@ -4773,6 +4973,8 @@ RestrictedCatalogQueryService *--  CatalogAccessObserver : observer
 RestrictedCatalogQueryService *--  CatalogAccessPolicy : policy
 RestrictedCatalogQueryService *--  CatalogPersistencePort : persistence
 RestrictedCatalogQueryService *--  CatalogUsageObserver : usageObserver
+RestrictedCatalogQueryService *--  EditorialPermissionsPort : NO_EDITORIAL_ACCESS
+RestrictedCatalogQueryService *--  EditorialPermissionsPort : editorialPermissions
 RestrictedCatalogQueryService *--  EntityType : area
 RestrictedCatalogQueryService ..|>  RestrictedCatalogQuery
 RestrictedTeaser "1" o-- "0..*"  RequiredProductRef : requiredProducts

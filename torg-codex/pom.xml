@@ -221,11 +221,6 @@
       <artifactId>datasource-micrometer-spring-boot</artifactId>
     </dependency>
     <dependency>
-      <groupId>org.commonmark</groupId>
-      <artifactId>commonmark</artifactId>
-      <version>0.24.0</version>
-    </dependency>
-    <dependency>
       <groupId>org.springframework.modulith</groupId>
       <artifactId>spring-modulith-starter-core</artifactId>
     </dependency>

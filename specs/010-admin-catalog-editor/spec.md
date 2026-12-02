@@ -26,6 +26,12 @@
 - Q: Must the admin API render the simulated reader preview? → A: No. Keep rendering in the browser UI; the API still validates drafts and enforces publication assignments and DRM marker scope, including the assignment check when no markers are present.
 - Q: When is guided DRM marker insertion delivered, and does the clarification change the revision contract? → A: Deliver marker insertion in US5, not US1. Leave the existing revision and `If-Match` contract unchanged.
 
+### Session 2026-12-02
+
+- Q: Must the local editor identity be encrypted? → A: No. The OIDC `issuer` and `subject` are pseudonymous identifiers, not credentials: they cannot be used to sign in without the identity provider's secrets, which the application never holds. Store them unencrypted under a unique constraint; personal-data retention still applies.
+- Q: How is an editor shown? → A: By a unique display name stored with the identity. On first login it is the `preferred_username` claim, or `<subject> (<issuer>)` when the claim is absent; a name already in use gets ` (<issuer>)` appended.
+- Q: Who may change a display name? → A: Every editor may change their own; the chief editor may change any editor's. Later logins do not overwrite a stored display name.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Edit and preview an existing entry (Priority: P1)
@@ -116,6 +122,21 @@ As an authorized catalog editor, I can maintain Codex-specific links and ownersh
 4. **Given** an editor assigned only to A, **when** they submit a marker for B in an otherwise editable entry through the Markdown editor or the API, **then** validation and save reject the proposed change; B was not selectable in the insertion control.
 5. **Given** a marker-free entry assigned to A and B, **when** an A-only editor tries to read, validate, or save it through either surface or preview it in the browser, **then** the missing B assignment still prevents access.
 
+### User Story 6 - Maintain editor display names (Priority: P2)
+
+As a catalog editor, I can change the name under which my editorial changes are shown; as editor-in-chief, I can correct any editor's display name.
+
+**Why this priority**: Opaque OIDC subjects or clashing usernames make audit and editor lists hard to read. Editing the name does not affect permissions.
+
+**Independent Test**: Sign in as two editors whose `preferred_username` values clash and one without the claim; verify the initial names, rename one's own name, have the chief rename another editor, and attempt a foreign rename as a non-chief editor through both surfaces.
+
+**Acceptance Scenarios**:
+
+1. **Given** a first admin login with `preferred_username` `alice`, **when** no other editor uses `alice`, **then** the display name is `alice`; when `alice` is already taken, it is `alice (<issuer>)`; without the claim it is `<subject> (<issuer>)`.
+2. **Given** a signed-in editor, **when** they change their own display name to an unused, non-blank value through the browser or the API, **then** the new name is shown and later logins do not overwrite it.
+3. **Given** the chief editor, **when** they change another editor's display name, **then** the change is saved; a non-chief editor attempting the same is denied on both surfaces.
+4. **Given** a display name already used by another editor, **when** anyone tries to assign it, **then** the change is rejected with a field diagnostic and the stored name is unchanged.
+
 ### Edge Cases
 
 - Cancelling or navigating away after confirming that unsaved changes should be discarded leaves the saved version untouched.
@@ -147,9 +168,12 @@ As an authorized catalog editor, I can maintain Codex-specific links and ownersh
 - **FR-015**: Admin API calls MUST require a valid OAuth access token from the configured OpenID Connect provider intended for the admin API, in addition to the required editorial role and publication permissions. The API MUST provide machine-readable authentication and authorization outcomes, without redirecting to a sign-in page or accepting a reader credential, browser session, or ID token as a substitute.
 - **FR-016**: Both admin surfaces MUST recognize exactly `ROLE_CHIEF_EDITOR` for catalog-wide editorial access and `ROLE_EDITOR_<codex-id>` for the publication whose stable Codex ID exactly matches the suffix. Multiple publication roles combine. Neither role form grants reader ownership. OIDC role claims MAY remain effective while the credentials that carried them are valid. Both surfaces MUST use updated claims after renewal and MUST NOT continue to authorize from expired credentials.
 
+- **FR-017**: The application MUST keep one unique, non-blank display name per local editor identity. A new identity gets its `preferred_username` claim, or `<subject> (<issuer>)` when the claim is absent; a name already in use gets ` (<issuer>)` appended. Editor names shown in the admin surfaces MUST use the display name, never the raw subject when a display name exists. Logins MUST NOT overwrite a stored display name.
+- **FR-018**: An editor MUST be able to change their own display name, and the editor-in-chief MUST be able to change any editor's display name, in the admin browser and through an equivalent admin API operation. Duplicate or blank names MUST be rejected without changing the stored name. Display names grant no permissions.
+
 ### Key Entities *(include if feature involves data)*
 
-- **Catalog editor**: An authenticated person explicitly authorized to maintain catalog records, either as an editor-in-chief with catalog-wide scope or as an editor with a set of assigned publications. Editorial permission is independent of reader entitlement.
+- **Catalog editor**: An authenticated person explicitly authorized to maintain catalog records, either as an editor-in-chief with catalog-wide scope or as an editor with a set of assigned publications. Editorial permission is independent of reader entitlement. Shown by a unique, changeable display name.
 - **Catalog entry**: A stable record in an existing category with structured fields, Markdown fields where applicable, and references to other records. A product-bound entry has one or more publication assignments.
 - **Publication**: A catalog reference with a stable Codex identifier, title, and optional storefront identifiers; it can be associated with multiple catalog entries.
 - **Group or named list**: An existing catalog collection with descriptive fields and category-specific membership; some lists also reference unlocking perks.
@@ -169,6 +193,7 @@ As an authorized catalog editor, I can maintain Codex-specific links and ownersh
 - **SC-007**: Every editorial catalog operation has a verified programmatic equivalent, with matching allowed and denied outcomes for the same permissions. No invalid admin credential grants access, and none of the existing reader flows requires an organizational account.
 - **SC-008**: An editor with no reader ownership but with all relevant editorial assignments receives every conditional passage on the editable record in both admin surfaces. Section text remains intact when inserting either type of marker, while the same editor with one missing marker assignment receives no editorial record.
 - **SC-009**: Toggling a relevant publication in an authorized draft preview produces the same applicable passage as each of two actual reader ownership states, and no such toggle changes saved content or access in normal reader requests.
+- **SC-010**: In a display-name check, initial names follow FR-017 for clashing, unique and missing `preferred_username` values, an own and a chief rename succeed on both surfaces, and every foreign rename by a non-chief editor and every duplicate is rejected.
 
 ## Assumptions
 

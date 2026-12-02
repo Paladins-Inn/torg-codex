@@ -9,6 +9,15 @@ class Absent {
 }
 
 
+class AccessPorts {
+	{method} +editorial () : EditorialPermissionsPort
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +reader () : CallerProductsPort
+	{method} +toString () : String
+}
+
+
 class AllAuthenticatedUsers {
 	{method} +equals ( o : Object ) : boolean
 	{method} +hashCode () : int
@@ -269,6 +278,60 @@ interface DriveThruRpgProductPort {
 }
 
 
+interface EditorialAccountLifecyclePort {
+	{method}  {abstract} +close ( account : UUID , now : Instant ) : int
+	{method}  {abstract} +purge ( now : Instant ) : int
+	{method}  {abstract} +setHold ( account : UUID , held : boolean ) : int
+}
+
+
+class EditorialDetail {
+	{field} -source : ProductBoundEntry
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +source () : ProductBoundEntry
+	{method} +toString () : String
+}
+
+
+interface EditorialIdentityPort {
+	{method}  {abstract} +displayName ( editor : UUID ) : Optional
+	{method}  {abstract} +resolveActive ( verifiedIssuer : String , verifiedSubject : String , preferredUsername : String ) : Optional
+}
+
+
+class EditorialPage {
+	{field} -nextOffset : Integer
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +items () : List
+	{method} +nextOffset () : Integer
+	{method} +toString () : String
+}
+
+
+interface EditorialPermissionsPort {
+	{method}  {abstract} +current ( operation : Operation ) : Grants
+}
+
+
+interface EditorialPublicationResources {
+	{method}  {abstract} +register ( publicationId : UUID , resourceId : String ) : void
+	{method}  {abstract} +registered ( codexIds : Set ) : Map
+}
+
+
+class EditorialSummary {
+	{field} -id : UUID
+	{field} -name : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +id () : UUID
+	{method} +name () : String
+	{method} +toString () : String
+}
+
+
 class FacetOption {
 	{field} -key : String
 	{field} -label : String
@@ -390,6 +453,12 @@ interface NotificationTarget {
 }
 
 
+enum Operation {
+	{field} +READ
+	{field} +WRITE
+}
+
+
 class PublicEntry {
 	{field} -entry : CatalogEntry
 	{method} +entry () : CatalogEntry
@@ -470,6 +539,8 @@ class ResolvedEntry {
 
 
 interface RestrictedCatalogQuery {
+	{method}  {abstract} +editorialDetail ( id : UUID ) : Optional
+	{method}  {abstract} +editorialSearch ( search : String , offset : int , limit : int ) : EditorialPage
 	{method}  {abstract} +findAll () : List
 	{method}  {abstract} +findByCosm ( cosm : String ) : List
 	{method}  {abstract} +findById ( id : UUID ) : EntryAccess
@@ -479,12 +550,15 @@ interface RestrictedCatalogQuery {
 
 
 class RestrictedCatalogQueryService {
+	{field} {static} -MAX_EDITORIAL_PAGE_SIZE : int
 	{field} -area : EntityType
 	{field} -policy : CatalogAccessPolicy
 	{field} -references : ReferenceFilter
 	{method} -access ( entry : ProductBoundEntry , owned : OwnedProducts , canonicalSlug : String ) : EntryAccess
 	{method} -catalogArea () : CatalogArea
 	{method} -decide ( entry : ProductBoundEntry , owned : OwnedProducts ) : AccessDecision
+	{method} +editorialDetail ( id : UUID ) : Optional
+	{method} +editorialSearch ( search : String , offset : int , limit : int ) : EditorialPage
 	{method} +findAll () : List
 	{method} +findByCosm ( cosm : String ) : List
 	{method} +findById ( id : UUID ) : EntryAccess
@@ -492,6 +566,7 @@ class RestrictedCatalogQueryService {
 	{method} -granted ( candidates : List , owned : OwnedProducts ) : List
 	{method} +peekAll () : List
 	{method}  {static} +withReferences ( area : EntityType , persistence : CatalogPersistencePort , callerProducts : CallerProductsPort , observer : CatalogAccessObserver , policy : CatalogAccessPolicy , resolver : ReferencedEntryResolver ) : RestrictedCatalogQueryService
+	{method}  {static} +withReferences ( area : EntityType , persistence : CatalogPersistencePort , access : AccessPorts , observer : CatalogAccessObserver , policy : CatalogAccessPolicy , resolver : ReferencedEntryResolver , usageObserver : CatalogUsageObserver ) : RestrictedCatalogQueryService
 	{method}  {static} +withReferences ( area : EntityType , persistence : CatalogPersistencePort , callerProducts : CallerProductsPort , observer : CatalogAccessObserver , policy : CatalogAccessPolicy , resolver : ReferencedEntryResolver , usageObserver : CatalogUsageObserver ) : RestrictedCatalogQueryService
 }
 
@@ -638,6 +713,8 @@ interface UserNotificationStorePort {
 
 
 Absent ..|>  CatalogDetailResult
+AccessPorts *--  CallerProductsPort : reader
+AccessPorts *--  EditorialPermissionsPort : editorial
 AllAuthenticatedUsers ..|>  NotificationTarget
 ByUuid ..|>  PublicationFilter
 CatalogBrowseResult "1" o-- "0..*"  FacetOption : availableCosms
@@ -660,6 +737,7 @@ CodexHomeOverview "1" o-- "0..*"  CategorySummary : categories
 CodexOverviewService "1" o-- "0..*"  AreaSource : sources
 CodexOverviewService *--  CallerProductsPort : callerProducts
 CodexOverviewService ..|>  CodexOverviewQuery
+EditorialPage "1" o-- "0..*"  EditorialSummary : items
 GrantedProduct ..|>  RawLookupResult
 GrantedProductEntry ..|>  CatalogDetailResult
 Invalid ..|>  PublicationFilter
@@ -677,6 +755,8 @@ RestrictedCatalogQueryService *--  CallerProductsPort : callerProducts
 RestrictedCatalogQueryService *--  CatalogAccessObserver : observer
 RestrictedCatalogQueryService *--  CatalogPersistencePort : persistence
 RestrictedCatalogQueryService *--  CatalogUsageObserver : usageObserver
+RestrictedCatalogQueryService *--  EditorialPermissionsPort : NO_EDITORIAL_ACCESS
+RestrictedCatalogQueryService *--  EditorialPermissionsPort : editorialPermissions
 RestrictedCatalogQueryService ..|>  RestrictedCatalogQuery
 RestrictedTeaser "1" o-- "0..*"  RequiredProductRef : requiredProducts
 RestrictedTeaser ..|>  CatalogDetailResult
