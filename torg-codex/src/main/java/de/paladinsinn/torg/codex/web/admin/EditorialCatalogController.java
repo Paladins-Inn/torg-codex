@@ -47,7 +47,9 @@ import java.util.regex.Pattern;
  * ({@value EditorialForms#OWNED}) that the shared preview rules accept only for publications the authorized draft
  * uses, and that are never part of a save. Every request goes through the shared {@link EditorialCatalog} rules; drafts are
  * only echoed back while the editor is still authorized for the record, and a missing or out-of-scope record
- * shows no draft. Outcomes use the status mapping shared with the admin API; when the authorization service is
+ * shows no draft. Rejected saves and previews mark the controls their diagnostics are tied to, with the safe message
+ * directly below each control, and keep the summary at the top (FR-021). Outcomes use the status mapping shared with
+ * the admin API; when the authorization service is
  * unavailable the page fails closed with {@code 503} and without the draft.
  */
 @Controller
@@ -118,7 +120,8 @@ public class EditorialCatalogController {
             }
             try {
                 var message = new EditorialViews.Message("danger", failure.getMessage(), problems(failure));
-                model.addAttribute(MODEL, creationPage(area, form, List.of(message), null, request));
+                model.addAttribute(MODEL, EditorialForms.mark(creationPage(area, form, List.of(message), null, request),
+                        failure.issues()));
             } catch (EditorialCatalogException lost) {
                 return failure(lost, model, request, response);
             }
@@ -132,23 +135,27 @@ public class EditorialCatalogController {
                                   @RequestHeader(name = "HX-Request", required = false) String htmx, Model model,
                                   HttpServletRequest request, HttpServletResponse response) {
         EditorialViews.Preview preview;
+        List<EditorialCatalog.Field> fields = List.of();
+        List<EditorialCatalog.Issue> issues = List.of();
         try {
-            preview = EditorialForms.preview(previews.preview(area, null,
-                    EditorialForms.change(form, catalog.fields(area, null)), EditorialForms.owned(form)));
+            fields = catalog.fields(area, null);
+            preview = EditorialForms.preview(previews.preview(area, null, EditorialForms.change(form, fields),
+                    EditorialForms.owned(form)));
         } catch (EditorialCatalogException failure) {
             if (failure.reason() == EditorialCatalogException.Reason.NOT_FOUND
                     || failure.reason() == EditorialCatalogException.Reason.UNAVAILABLE) {
                 return lost(failure, model, request, response);
             }
             response.setStatus(status(failure).value());
-            preview = EditorialViews.Preview.unavailable(problems(failure));
+            issues = failure.issues();
+            preview = unavailable(failure, fields);
         }
         if (htmx != null) {
             model.addAttribute("preview", preview);
             return PREVIEW_FRAGMENT;
         }
         try {
-            model.addAttribute(MODEL, creationPage(area, form, List.of(), preview, request));
+            model.addAttribute(MODEL, EditorialForms.mark(creationPage(area, form, List.of(), preview, request), issues));
             return EDIT;
         } catch (EditorialCatalogException failure) {
             return failure(failure, model, request, response);
@@ -196,8 +203,11 @@ public class EditorialCatalogController {
                           @RequestHeader(name = "HX-Request", required = false) String htmx, Model model,
                           HttpServletRequest request, HttpServletResponse response) {
         EditorialViews.Preview preview;
+        List<EditorialCatalog.Field> fields = List.of();
+        List<EditorialCatalog.Issue> issues = List.of();
         try {
-            var change = EditorialForms.change(form, catalog.fields(area, id));
+            fields = catalog.fields(area, id);
+            var change = EditorialForms.change(form, fields);
             preview = EditorialForms.preview(previews.preview(area, id, change, EditorialForms.owned(form)));
         } catch (EditorialCatalogException failure) {
             if (failure.reason() == EditorialCatalogException.Reason.NOT_FOUND
@@ -205,7 +215,8 @@ public class EditorialCatalogController {
                 return lost(failure, model, request, response);
             }
             response.setStatus(status(failure).value());
-            preview = EditorialViews.Preview.unavailable(problems(failure));
+            issues = failure.issues();
+            preview = unavailable(failure, fields);
         }
         if (htmx != null) {
             model.addAttribute("preview", preview);
@@ -214,8 +225,8 @@ public class EditorialCatalogController {
         String revision = form.getFirst(EditorialForms.REVISION);
         try {
             var record = catalog.read(area, id);
-            model.addAttribute(MODEL, page(record, revision == null ? String.valueOf(record.revision()) : revision, form,
-                    List.of(), false, preview, request));
+            model.addAttribute(MODEL, EditorialForms.mark(page(record, revision == null ? String.valueOf(record.revision())
+                    : revision, form, List.of(), false, preview, request), issues));
             return EDIT;
         } catch (EditorialCatalogException failure) {
             return lost(failure, model, request, response);
@@ -322,8 +333,9 @@ public class EditorialCatalogController {
         exchange.response().setStatus(status(failure).value());
         String revision = form.getFirst(EditorialForms.REVISION);
         var message = new EditorialViews.Message("danger", failure.getMessage(), problems(failure));
-        exchange.model().addAttribute(MODEL, page(current, revision == null ? String.valueOf(current.revision()) : revision,
-                form, List.of(message), false, null, exchange.request()));
+        exchange.model().addAttribute(MODEL, EditorialForms.mark(page(current, revision == null
+                ? String.valueOf(current.revision()) : revision, form, List.of(message), false, null, exchange.request()),
+                failure.issues()));
         return EDIT;
     }
 
@@ -479,6 +491,13 @@ public class EditorialCatalogController {
     private static List<EditorialViews.Option> areas(String current) {
         return Arrays.stream(CatalogArea.values()).map(area -> new EditorialViews.Option(BASE + area.slug(),
                 area.displayName(), area.slug().equals(current))).toList();
+    }
+
+    /** A refused preview with its safe reasons, those tied to a form control also for marking the control. */
+    private static EditorialViews.Preview unavailable(EditorialCatalogException failure,
+                                                      List<EditorialCatalog.Field> fields) {
+        return EditorialViews.Preview.unavailable(problems(failure), EditorialForms.fieldProblems(fields,
+                failure.issues()));
     }
 
     private static List<String> problems(EditorialCatalogException failure) {

@@ -142,6 +142,12 @@ class EditorialEditorBrowserIT extends EditorialTestSupport {
             assertThat(browser.eval(EDITOR + ".value()")).isEqualTo(formatted + " <IF:" + B + ">broken");
             assertThat(browser.eval("document.getElementById('field-castingTime').value")).isEqualTo("Edited casting");
             assertThat(text(3)).isEqualTo(SOURCE);
+            assertMarkupProblemBelowEditor(browser);
+            assertThat(browser.eval("document.querySelector('#editorial-messages .alert-danger').textContent"))
+                    .contains("text: A publication condition is malformed");
+            browser.eval("document.getElementById('editorial-preview-button').click()");
+            browser.await("document.querySelector('#editorial-preview .alert-warning')");
+            assertMarkupProblemBelowEditor(browser);
 
             browser.eval(EDITOR + ".value(" + quoted(formatted) + ")");
             browser.eval("document.getElementById('editorial-save').click()");
@@ -401,6 +407,21 @@ class EditorialEditorBrowserIT extends EditorialTestSupport {
                 + ".some(e => e.innerHTML.includes(" + quoted(marker) + "))");
         return browser.eval("[...document.querySelectorAll('.codex-prose')].map(e => e.innerHTML)"
                 + ".find(h => h.includes(" + quoted(marker) + "))");
+    }
+
+    /** FR-021: the markup problem of the EasyMDE-wrapped field is shown once, directly below the editor. */
+    private static void assertMarkupProblemBelowEditor(CdpBrowser browser) {
+        assertThat(browser.eval("(() => { const p = document.getElementById('field-text-problem');"
+                + " const t = document.getElementById('field-text');"
+                + " return document.querySelectorAll('[id=\"field-text-problem\"]').length === 1"
+                + " && p.previousElementSibling.classList.contains('EasyMDEContainer')"
+                + " && p.nextElementSibling.id === 'field-text-help' && getComputedStyle(p).display !== 'none'"
+                + " && t.classList.contains('is-invalid')"
+                + " && t.getAttribute('aria-describedby').split(' ').includes('field-text-problem')"
+                + " && t.closest('.editorial-markdown').classList.contains('editorial-field-invalid'); })()"))
+                .isEqualTo("true");
+        assertThat(browser.eval("document.getElementById('field-text-problem').textContent"))
+                .contains("A publication condition is malformed, unclosed or nested (line 5, column 8).");
     }
 
     private static void awaitEditor(CdpBrowser browser) {

@@ -33,6 +33,8 @@ public class EditorialDisplayNameController {
     private static final String MODEL = "page";
     private static final String VIEW = "admin/pages/editors";
     private static final String TITLE = "Display names";
+    /** Field path of the display-name input; other diagnostics stay in the summary (FR-021). */
+    private static final String FIELD = "displayName";
     private final EditorialDisplayNames names;
     private final EditorialChrome chromes;
 
@@ -61,8 +63,8 @@ public class EditorialDisplayNameController {
                 return failure(failure, model, request, response);
             }
             try {
-                String problem = failure.issues().stream().map(EditorialCatalog.Issue::message).findFirst()
-                        .orElse(failure.getMessage());
+                String problem = failure.issues().stream().filter(issue -> FIELD.equals(issue.field()))
+                        .map(EditorialCatalog.Issue::message).findFirst().orElse(null);
                 model.addAttribute(MODEL, page(new Rejected(id, displayName, problem),
                         new EditorialViews.Message("danger", failure.getMessage(), List.of()), request));
             } catch (EditorialCatalogException lost) {

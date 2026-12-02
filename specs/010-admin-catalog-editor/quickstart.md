@@ -103,6 +103,126 @@ responses anonymously, with an admin bearer token and with an admin session, and
 `torg.codex.editorial.operations` (`operation`, `area`, `outcome`) and ECS events
 recorded the results. US5 rendering parity remains with its own checkpoint.
 
+### ADR-025/ADR-026 and Principle V conformance (T049, 2026-12-02)
+
+Reviewed against the shipped code at `3d68119` plus the Phase 9 changes. Evidence run (JDK 25, rootless
+Podman, Google Chrome): `./mvnw -pl torg-codex -am verify -Dtest='*ArchitectureTest*,RestrictedCatalogQueryServiceTest,EditorialScopeTest'
+-Dit.test='EditorialSecurityIT,EditorialApiContractIT,EditorialEditorBrowserIT,EditorialCatalogIT'` — 102 unit and
+architecture tests and 51 integration tests (EditorialApiContractIT 23, EditorialCatalogIT 12, EditorialSecurityIT 12,
+EditorialEditorBrowserIT 4, no skips), `BUILD SUCCESS`.
+
+| Rule | Implementation | Evidence |
+|---|---|---|
+| ADR-025: product-bound records are read only through `RestrictedCatalogQuery`, with explicit editorial operations | `RestrictedCatalogQuery.editorialSearch`/`editorialDetail` check `EditorialPermissionsPort` grants before paging or returning source; `EditorialSources` uses them for the 14 product-bound areas and filters publications, articles and tags with the same grants; no admin adapter reads a repository | `CatalogDrmArchitectureTest` A1–A6 incl. `allRestrictedQueriesHaveTheEditorialPortAndKeepTheExistingReaderBindings` (Spring bean bindings); `WebUiSurfaceSeparationArchitectureTest.editorialValuesAndQueriesDoNotReachReaderRoutes`, `neitherAdminAdapterReadsPersistence`; `RestrictedCatalogQueryServiceTest` (18) |
+| ADR-025: OIDC on `/admin`, stateless JWT on `/api/admin`, exact `ROLE_CHIEF_EDITOR`/`ROLE_EDITOR_<codex-id>` client roles plus UMA `publication:read`/`publication:write` per publication resource; scoped editors need every assigned and condition publication | Production security chains; roles only from `resource_access.<audience>.roles`; RPT exchange/UMA ticket per operation; `EditorialScope` | `EditorialSecurityIT` (12: real authorization-code callback, token use/audience/expiry/exact roles, UMA resource and scope on both surfaces, fail-closed `503`, renewal, closed accounts); `EditorialApiContractIT.umaChallengesAreTargetIndependentAndRptsKeepHiddenRecordsHidden`; `EditorialScopeTest` (26); publication resource registration in `EditorialCatalogIT` |
+| ADR-025: editorial authorities separate from `ROLE_<codex-id>`; no partial or read-only projection on scope failure; transactional audit | Missing and out-of-scope records are both `404` without draft; write, revision check and audit commit together | `EditorialCatalogIT` (`submitIsDeniedWhenEffectiveGrantsNoLongerCoverTheRecord`, `failedWritesRollBackWithoutAudit`, reader owner/non-owner views after editorial saves); `EditorialSecurityIT.identitiesWithoutUsableEditorialGrantsAreDeniedOnBothSurfaces` |
+| ADR-025/026: only the admin browser renders previews; the REST API validates without rendering | `POST /api/admin/catalog/{area}/drafts` returns `{"valid":true}` or problems; browser-only `preview.owned` is rejected there | `EditorialApiContractIT.draftValidationAcceptsWithoutRenderingOrPersistingAndRejectsSafely`, `draftsRejectBrowserOnlyFieldsAndNeverRenderOrReturnRelatedProtectedContent`, `validationAndPreviewShareOutcomesAndNeverWrite` |
+| ADR-026: local EasyMDE, no client preview/autosave/remote assets, textarea fallback, server-rendered JTE/htmx "Simulated reader", stale responses ignored | EasyMDE 2.21.0 WebJar and `editorial-editor.js`; `EditorialDraftPreview` | `EditorialEditorBrowserIT.authorsFormatsPreviewsSavesAndReopensWithFreeTierParity` (local assets only, `localStorage` empty, no-JS fallback), `insertsMarkersAndLinksAndSimulatesOwnershipLikeRealReaders` (late responses dropped) |
+| Principle V: simulation starts with the free tier, varies only relevant and permitted publications, applies the reader rule and the sanitized pipeline to the authorized draft alone, creates no authority and changes no saved content | `EditorialDraftPreview` uses a request-local `OwnedProducts`, never the `SecurityContext`; scope is rechecked by `EditorialCatalogService.simulation` | `EditorialEditorBrowserIT`: both simulated outputs equal the ordinary reader pages of matching owners and the paid-only teaser; `outOfScopeEditorsAndNonEditorsReceiveNoPreview` and `previewsDenyOutOfScopeDraftsAndIrrelevantOrUnauthorizedOwnership` deny unauthorized previews with source, catalog and reader state unchanged |
+| Principle V: no drafts or previews in URLs, caches or navigation history | Previews are `POST`; admin layout `hx-history="false"`; admin pages, fragments and API responses `no-store` | `EditorialCatalogIT.rejectedInputsAreMarkedWithTheirMessageBelowThemAndTheSummaryKept` (page and preview `Cache-Control: no-store`), `EditorialApiContractIT.errorsAreMachineReadableNonInteractiveAndNeverStored`, browser `location.pathname` unchanged after preview |
+| Principle V: identity tuples map to UUIDs, 3-year retention, audit for the account lifetime | Unique `(issuer, subject)` → local UUID; close/hold/release/purge jobs | `EditorialIdentityLifecycleIT` (see T052) |
+
+Recorded deviations and open items:
+
+* **ADR-009 field encryption of the identity tuple** is intentionally not applied: issuer and subject are a
+  pseudonymous identifier, not credentials, stored unencrypted under a unique constraint (maintainer decision,
+  documented in `data-protection.adoc`). Principle V's encryption rule is read as applying to sensitive secrets;
+  maintainers should confirm this reading when merging.
+* **Live Keycloak configuration is not verified here.** All OIDC, JWKS, UMA and Protection API interactions ran
+  against WireMock stubs of the production chains. The realm's client roles, the `editorial-protection` resource
+  server, its policies and permissions per publication must be checked in the target realm before production use.
+
+### Final focused feature and reader run (T051, 2026-12-02)
+
+Command (from the root, JDK 25, rootless Podman with `TESTCONTAINERS_RYUK_DISABLED=true`, Google Chrome):
+
+```sh
+./mvnw verify \
+  -Dtest='*Markup*Test,MarkdownProcessorTest,GameTokenProcessorTest,ConditionalBlockProcessorTest,EntityReferenceProcessorTest,EditorialScopeTest,RestrictedCatalogQueryServiceTest,EditorialPublicationReconcilerTest,EditorialMarkupValidatorTest,EditorialDisplayNameServiceTest,LiquibaseChangelogGuardTest,*ArchitectureTest*,CatalogDrmDifferentialTest,CatalogOpenApiContractTest,CodexWebUiDifferentialTest,PublicationContentTilesTest,AdminNotificationControllerTest,CharacterizationReplayTest' \
+  -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dit.test='EditorialSchemaIT,EditorialFixtureIT,EditorialIdentityLifecycleIT,EditorialSecurityIT,EditorialApiContractIT,EditorialCatalogIT,EditorialEditorBrowserIT,EditorialLinkStabilityIT,EditorialCollectionIT,EditorialListCreationIT,EditorialDisplayNameIT' \
+  -Dfailsafe.failIfNoSpecifiedTests=false
+```
+
+Result: `BUILD SUCCESS`, 598 tests (597 before plus the FR-021 case), 0 failures, errors or skips, 0 Checkstyle
+violations in domain, application and data. Unit and reader suites: domain 67, application 47, data 2, application
+module 404 (incl. `CatalogDrmDifferentialTest` 186, `CharacterizationReplayTest` 118, `CatalogOpenApiContractTest` 22,
+`CodexWebUiDifferentialTest` 15, `PublicationContentTilesTest` 4 and the architecture tests). Failsafe reports
+(`*/target/failsafe-reports`) confirm every selected integration class ran without skips: `EditorialSchemaIT` 1,
+`EditorialFixtureIT` 1, `EditorialIdentityLifecycleIT` 2, `EditorialSecurityIT` 12, `EditorialApiContractIT` 23,
+`EditorialCatalogIT` 12, `EditorialEditorBrowserIT` 4, `EditorialLinkStabilityIT` 3, `EditorialCollectionIT` 11,
+`EditorialListCreationIT` 4, `EditorialDisplayNameIT` 5 (77).
+
+* **Chromium**: all four `EditorialEditorBrowserIT` cases ran in headless Chrome (they are skipped, not passed,
+  without a browser; 0 skipped), including the FR-021 check that the markup problem appears directly below the
+  EasyMDE editor after a rejected save and after a refused htmx preview.
+* **PostgreSQL**: Testcontainers started `postgres:17-alpine` and `postgres:latest`; all editorial ITs ran against it.
+* **OIDC callback**: `EditorialSecurityIT.oidcCallbackEstablishesOnlyAdminStateAndLogoutRequiresCsrf` went through the
+  production browser chain with the WireMock issuer.
+* **Identity lifecycle**: `EditorialIdentityLifecycleIT` ran close, hold, release and purge jobs with a test clock and
+  the reviewer role (see T052).
+* **All 17 categories**: `EditorialCatalogIT.chiefCreatesAndUpdatesEveryCategoryWithTypedFields` creates, updates
+  and reopens one record of each of the 17 categories and asserts exactly 17 creations with `create`/`update` audit.
+* **Four collections**: `EditorialCollectionIT` (perk groups, spell, miracle and power lists) and
+  `EditorialListCreationIT`; see the US3 checkpoint above.
+* **Reader ownership regressions with actual differences**: `CatalogDrmDifferentialTest` compares owner and
+  non-owner outputs, and `CharacterizationReplayTest` replays every captured reader response per authentication
+  variant unchanged (proprietary catalog data present, no skips); `EditorialCatalogIT` shows a paid entry created
+  in the editor to an owner and only the teaser to a non-owner; `EditorialCollectionIT` checks list members per
+  reader; `EditorialEditorBrowserIT` compares both simulated outputs with ordinary reader pages.
+* **All seven admin catalog API operations** of the contract are exercised by `EditorialApiContractIT`:
+  `describeEditorialFields` (`GET …/fields`), `searchEditorialCatalog` (`GET …/{area}`), `createEditorialRecord`
+  (`POST …/{area}`), `readEditorialRecord` (`GET …/{id}`), `updateEditorialRecord` (`PATCH …/{id}`),
+  `findEditorialChoices` (`GET …/choices`) and `checkEditorialDraft` (`POST …/drafts`). The two US6 operations
+  `listEditorialEditors` and `renameEditorialEditor` are covered by `EditorialDisplayNameIT`.
+
+### Audit reviewer and account runbook (T052, 2026-12-02)
+
+Rehearsed with synthetic accounts in the T051 run against PostgreSQL (`postgres:17-alpine`), the real
+`CommandLineJobRunner` and a fixed test clock; the runbook is `data-protection.adoc` (Editorial operations).
+
+| Runbook step | Rehearsal evidence |
+|---|---|
+| One local UUID per verified `(issuer, subject)`; role removal or renewal keeps it; display names as documented | `EditorialIdentityLifecycleIT.lifecycleUsesLocalUuidUniqueIssuerSubjectAndCoordinatedThreeYearPurge`, `displayNamesChangeOnlyByTheirOwnerOrTheChiefStayUniqueAndSurviveLogins` |
+| Reviewer sees audit metadata but not the identity tuple | After `provision-audit-reviewer.sql`, `set role torg_editorial_audit_reviewer` reads exactly the 6 metadata columns of `torg_editorial_audit_review` and has no `SELECT` on `torg_editorial_identity` or `torg_editorial_audit` and no write on the view (lifecycle IT); `EditorialCatalogIT` and `EditorialApiContractIT` read the review view under the same role |
+| Editors cannot query the audit | No audit route exists: `/admin/audit` and `/api/admin/audit` answer `404` even to the chief editor (`EditorialCatalogIT.chiefSaveCommitsChangeRevisionAndMetadataOnlyAudit`); editors have no database access |
+| Closure blocks use immediately, regardless of valid claims | `editorial-account-close` exits `0` and the identity no longer resolves (lifecycle IT); `EditorialSecurityIT.closingAnAccountDeniesExistingCredentials` denies an existing browser session and API token |
+| Retention, hold and purge | Purge one second before the three-year deadline keeps everything; a hold at the deadline keeps the identity and its audit; after release the purge deletes the identity and its audit together, a later login gets a new UUID, and catalog content is unchanged (lifecycle IT) |
+| Wrong invocations fail | Unknown job and `editorial-account-close` without account exit nonzero (lifecycle IT) |
+
+Recorded in `data-protection.adoc`: who decides and who performs IdP deprovisioning (Keycloak realm administrator,
+first), closure, hold and release (platform operator on the data protection contact's decision), the daily purge
+CronJob `torg-codex-editorial-account-purge` (`17 3 * * *`, `concurrencyPolicy: Forbid`,
+`--torg.codex.job=editorial-account-purge`) and audit review; and that the chief editor's rename audit rows of a
+purged editor intentionally keep the then unresolvable target UUID (documented, not covered by a test).
+
+Blocked or not verifiable here, so **operational readiness is not claimed**:
+
+* No production persons are assigned to the data protection contact, realm administrator, platform operator and
+  reviewer roles; the assignments are to be recorded per deployment outside the repository.
+* The CronJob, its `torg-codex-database` secret and the reviewer role grant were not applied to a real cluster or
+  production database; IdP deprovisioning was not rehearsed against a live Keycloak realm (WireMock only).
+
+### Full reactor (T053, 2026-12-02) — not green, merge blocked
+
+`./mvnw clean verify` from the root was run twice on the Phase 9 working tree; the reactor stopped in the unit-test
+phase both times, so the `torg-codex` Failsafe suites did not run in it (they passed in the T051 run above).
+Checkstyle reported 0 violations; it runs only in domain, application and data, because `torg-codex` inherits from
+`spring-boot-starter-parent` instead of the reactor parent that defines the Checkstyle profile. Migration guards
+(`LiquibaseChangelogGuardTest`, `EditorialSchemaIT`, `LiquibaseImportIT` and the other data ITs) and all
+architecture tests passed. The regenerated `docs/modules/arc42/images/uml/classes/torg-codex.puml` only adds the
+FR-021 view members (`FieldProblem`, `Input.problems`/`invalid`/`problemId`/`describedBy`/`toBuilder`) and matches
+the code.
+
+| Failure | Classification | Evidence |
+|---|---|---|
+| `CatalogBrowseServiceTest.groupDetailListsOnlyAccessibleMembersSortedByNameWithCanonicalLinks` (run 1 only) | Pre-existing flaky test: two perks named `Alpha` get random UUIDs, and the canonical slug suffix goes to the larger UUID, so the expected order holds only about half the time | Assertion since `d6a4131`, slug tie-break since `681017d`; passed in run 2 and at `30b054f` |
+| Session ID not rotated on reader login: `CsrfCorsProtectionTest.genuineRenderedFormTokensSucceedRotateOnLoginAndClearOnLogout`, `CodexAuthControllerTest.tokenFirstLoginRedirectsAndRendersFreeTierDestinationUnderThreeSecondsWhileLibraryRemainsPending` (and `ApiKeySessionAuthenticationTest.changingTheKeyReplacesTheSessionIdentityAndRotatesTheSessionId`) | Feature branch, introduced by the dependency upgrade in Phase 1 (`bdd6435`, Spring Boot 4.1.1/4.0.6 → 4.1.2); not caused by Phase 9. Whether only MockMvc or also real session-fixation protection changed is not yet analysed | Pass at `30b054f`, fail at `bdd6435` and at HEAD in isolation |
+| `ApiKeySessionAuthenticationTest` (all 13: context fails, no `EditorialIdentityPort` bean) | Feature branch, since `b462057`: `TorgCodexSecurityConfig` imports `EditorialSecurityConfig`, which the slim test context does not satisfy | Fails deterministically at HEAD; passes at `30b054f` |
+| `WebPageMetricsTest.recordsSinglePageMetricForAllEightPagesWithUniformTagKeysAndExcludesNonPageTraffic` (`/admin/notifications/stream` `403` instead of `204`) | Feature branch: unauthenticated `/admin` is now refused without an editorial login (FR-013); the reader test still expects the old anonymous admin stream | Passes at `bdd6435` and `30b054f`, fails at HEAD |
+
+These must be resolved, and the full reactor rerun green, before merge.
+
 ## End-to-end scenario
 
 Use the [behavior contract](contracts/editorial-behavior.md) and [REST contract](contracts/admin-catalog.openapi.yaml). Configure a local Keycloak realm using test-only credentials, a separate admin browser client and API audience, and short-lived roles-bearing credentials. Create two synthetic publications `fixture-a`/`fixture-b` and identities for chief (`ROLE_CHIEF_EDITOR`), A-only (`ROLE_EDITOR_fixture-a`), A+B (both publication roles), and non-editor (neither role form). Provide a free-tier record with both positive and negative B conditions, a paid-only A record, shared A+B records with and without DRM markers, and one example of each collection type. Provision both role-backed publication permissions needed to edit the free-tier example; include a role without its corresponding UMA scope in the denial fixtures.
@@ -121,3 +241,5 @@ Use the [behavior contract](contracts/editorial-behavior.md) and [REST contract]
 | Inspect audit and account lifecycle using the documented operational access with a test clock | Authorized reviewers see actor UUID, target, time, action and revision; editors cannot read the audit via either surface. Verify one unique identity row per `(issuer, subject)`. Run the account jobs with `--torg.codex.job=<name>`. Closing the synthetic account blocks editorial use, and the mapping and audit remain until the three-year deadline. Verify deletion together at the deadline unless retention is on hold, with no change to catalog records. |
 
 For SC-001, give five representative editors the same kind of pre-seeded correction without coaching. Record first-attempt completion and elapsed time per editor; at least four must locate, format with the toolbar, preview, save, and reopen the entry within three minutes.
+
+Status 2026-12-02: T050 is pending. The usability study has not been performed, so SC-001 is not claimed.

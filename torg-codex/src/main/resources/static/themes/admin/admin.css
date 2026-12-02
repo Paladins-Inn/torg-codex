@@ -50,3 +50,13 @@ body.codex-admin-theme {
     max-height: 12rem;
     overflow-y: auto;
 }
+
+/* Field-level diagnostics (FR-021): the message below a control is Bootstrap's invalid-feedback. */
+.editorial-field-invalid .EasyMDEContainer .CodeMirror,
+.editorial-field-invalid .editor-toolbar {
+    border-color: var(--bs-form-invalid-border-color, #dc3545);
+}
+fieldset.is-invalid {
+    border-left: 3px solid var(--bs-form-invalid-border-color, #dc3545);
+    padding-left: 0.5rem;
+}

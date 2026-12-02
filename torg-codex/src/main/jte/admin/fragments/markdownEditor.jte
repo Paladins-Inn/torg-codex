@@ -1,10 +1,11 @@
 @param de.paladinsinn.torg.codex.web.admin.EditorialViews.Input input
 
-<div class="mb-3 editorial-markdown">
+<div class="mb-3 editorial-markdown${input.invalid() ? " editorial-field-invalid" : ""}">
     <label class="form-label" for="${input.id()}">${input.label()}</label>
-    <textarea class="form-control font-monospace" id="${input.id()}" name="${input.name()}" rows="14"
-              data-markdown-editor aria-describedby="${input.id()}-help">
+    <textarea class="form-control font-monospace${input.invalid() ? " is-invalid" : ""}" id="${input.id()}"
+              name="${input.name()}" rows="14" data-markdown-editor aria-describedby="${input.describedBy(input.id() + "-help")}">
 ${input.value()}</textarea>
+    @template.admin.fragments.fieldProblem(input = input)
     <div class="form-text" id="${input.id()}-help">
         Markdown source. Codex conditions, references, game tokens and embedded HTML stay exactly as written.
     </div>

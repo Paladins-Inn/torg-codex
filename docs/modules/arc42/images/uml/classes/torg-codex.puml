@@ -1467,6 +1467,7 @@ class EditorialCatalogController {
 	{method} -selection ( field : Field , id : String ) : Optional
 	{method}  {static} -singular ( area : String ) : String
 	{method}  {static} -status ( failure : EditorialCatalogException ) : HttpStatus
+	{method}  {static} -unavailable ( failure : EditorialCatalogException , fields : List ) : Preview
 	{method} -unavailable ( model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
 }
 
@@ -1539,6 +1540,7 @@ class EditorialDisplayNameApiController {
 
 
 class EditorialDisplayNameController {
+	{field} {static} -FIELD : String
 	{field} {static} -MODEL : String
 	{field} {static} -PATH : String
 	{field} {static} -TITLE : String
@@ -2007,6 +2009,17 @@ class Field {
 }
 
 
+class FieldProblem {
+	{field} -input : String
+	{field} -message : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +input () : String
+	{method} +message () : String
+	{method} +toString () : String
+}
+
+
 class FilterFacetDescriptor {
 	{field} -cosmFacet : boolean
 	{method}  {static} +cosm () : FilterFacetDescriptor
@@ -2192,22 +2205,28 @@ class Input {
 	{field} -kind : String
 	{field} -label : String
 	{field} -name : String
+	{field} -problems : List
 	{field} -value : String
 	{field} -values : List
 	{method}  {static} +builder () : InputBuilder
 	{method} +choices () : List
 	{method} +columns () : List
+	{method} +describedBy ( others : String ) : String
 	{method} +equals ( o : Object ) : boolean
 	{method} +hashCode () : int
 	{method} +id () : String
+	{method} +invalid () : boolean
 	{method} +kind () : String
 	{method} +label () : String
 	{method} +links () : List
 	{method} +markers () : List
 	{method} +name () : String
 	{method} +options () : List
+	{method} +problemId () : String
+	{method} +problems () : List
 	{method} +relation () : Relation
 	{method} +rows () : List
+	{method} +toBuilder () : InputBuilder
 	{method} +toString () : String
 	{method} +value () : String
 	{method} +values () : List
@@ -2220,6 +2239,7 @@ class InputBuilder {
 	{field} -kind : String
 	{field} -label : String
 	{field} -name : String
+	{field} -problems : List
 	{field} -value : String
 	{field} -values : List
 	{method} +build () : Input
@@ -2232,6 +2252,7 @@ class InputBuilder {
 	{method} +markers ( markers : List ) : InputBuilder
 	{method} +name ( name : String ) : InputBuilder
 	{method} +options ( options : List ) : InputBuilder
+	{method} +problems ( problems : List ) : InputBuilder
 	{method} +relation ( relation : Relation ) : InputBuilder
 	{method} +rows ( rows : List ) : InputBuilder
 	{method} +toString () : String
@@ -3693,13 +3714,14 @@ class Preview {
 	{field} -products : List
 	{field} -visibility : String
 	{method} +equals ( o : Object ) : boolean
+	{method} +fields () : List
 	{method} +hashCode () : int
 	{method} +ownerships () : List
 	{method} +problems () : List
 	{method} +products () : List
 	{method} +sections () : List
 	{method} +toString () : String
-	{method}  {static} +unavailable ( problems : List ) : Preview
+	{method}  {static} +unavailable ( problems : List , fields : List ) : Preview
 	{method} +visibility () : String
 }
 
@@ -6191,6 +6213,7 @@ PowerMapperImpl -->  TorgMappingSupport : torgMappingSupport
 PowerMapperImpl ..|>  PowerMapper
 PowerSummaryDto "1" o-- "0..*"  PublicationRefDto : publications
 PowerSummaryDto *--  ClearanceLevel : clearanceLevel
+Preview "1" o-- "0..*"  FieldProblem : fields
 Preview "1" o-- "0..*"  Option : ownerships
 Preview "1" o-- "0..*"  Section : sections
 ProductBoundEntry ..|>  CatalogEntry

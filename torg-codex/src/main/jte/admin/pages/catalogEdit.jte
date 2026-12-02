@@ -56,15 +56,18 @@ head = @`
                     @elseif("enum".equals(input.kind()))
                         <div class="mb-3">
                             <label class="form-label" for="${input.id()}">${input.label()}</label>
-                            <select class="form-select" id="${input.id()}" name="${input.name()}">
+                            <select class="form-select${input.invalid() ? " is-invalid" : ""}" id="${input.id()}"
+                                    name="${input.name()}" aria-describedby="${input.describedBy(null)}">
                                 <option value="" selected="${input.value().isEmpty()}">—</option>
                                 @for(var choice : input.choices())
                                     <option value="${choice}" selected="${choice.equals(input.value())}">${choice}</option>
                                 @endfor
                             </select>
+                            @template.admin.fragments.fieldProblem(input = input)
                         </div>
                     @elseif("rows".equals(input.kind()))
-                        <fieldset class="mb-3" id="${input.id()}">
+                        <fieldset class="mb-3${input.invalid() ? " is-invalid" : ""}" id="${input.id()}"
+                                  aria-describedby="${input.describedBy(null)}">
                             <legend class="form-label fs-6">${input.label()}</legend>
                             <input type="hidden" name="${input.name()}" value="">
                             @for(var row : input.rows())
@@ -83,9 +86,11 @@ head = @`
                                                             inputmode="${column.numeric() ? "numeric" : null}"></div>
                                 @endfor
                             </div>
+                            @template.admin.fragments.fieldProblem(input = input)
                         </fieldset>
                     @elseif("list".equals(input.kind()))
-                        <fieldset class="mb-3" id="${input.id()}">
+                        <fieldset class="mb-3${input.invalid() ? " is-invalid" : ""}" id="${input.id()}"
+                                  aria-describedby="${input.describedBy(null)}">
                             <legend class="form-label fs-6">${input.label()}</legend>
                             <input type="hidden" name="${input.name()}" value="">
                             @for(var item : input.values())
@@ -93,9 +98,11 @@ head = @`
                             @endfor
                             <input class="form-control mb-2" name="${input.name()}" value="" placeholder="Add value"
                                    aria-label="New ${input.label().toLowerCase()}">
+                            @template.admin.fragments.fieldProblem(input = input)
                         </fieldset>
                     @elseif("options".equals(input.kind()))
-                        <fieldset class="mb-3" id="${input.id()}">
+                        <fieldset class="mb-3${input.invalid() ? " is-invalid" : ""}" id="${input.id()}"
+                                  aria-describedby="${input.describedBy(null)}">
                             <legend class="form-label fs-6">${input.label()}</legend>
                             <input type="hidden" name="${input.name()}" value="">
                             @if(input.options().isEmpty())
@@ -108,24 +115,32 @@ head = @`
                                     <label class="form-check-label" for="${input.id()}-${option.value()}">${option.label()}</label>
                                 </div>
                             @endfor
+                            @template.admin.fragments.fieldProblem(input = input)
                         </fieldset>
                     @elseif("boolean".equals(input.kind()))
                         <div class="mb-3 form-check">
                             <input type="hidden" name="${input.name()}" value="false">
-                            <input class="form-check-input" type="checkbox" id="${input.id()}" name="${input.name()}" value="true"
-                                   checked="${"true".equals(input.value())}">
+                            <input class="form-check-input${input.invalid() ? " is-invalid" : ""}" type="checkbox"
+                                   id="${input.id()}" name="${input.name()}" value="true"
+                                   checked="${"true".equals(input.value())}" aria-describedby="${input.describedBy(null)}">
                             <label class="form-check-label" for="${input.id()}">${input.label()}</label>
+                            @template.admin.fragments.fieldProblem(input = input)
                         </div>
                     @elseif("integer".equals(input.kind()))
                         <div class="mb-3">
                             <label class="form-label" for="${input.id()}">${input.label()}</label>
-                            <input class="form-control" id="${input.id()}" name="${input.name()}" value="${input.value()}"
-                                   inputmode="numeric">
+                            <input class="form-control${input.invalid() ? " is-invalid" : ""}" id="${input.id()}"
+                                   name="${input.name()}" value="${input.value()}" inputmode="numeric"
+                                   aria-describedby="${input.describedBy(null)}">
+                            @template.admin.fragments.fieldProblem(input = input)
                         </div>
                     @else
                         <div class="mb-3">
                             <label class="form-label" for="${input.id()}">${input.label()}</label>
-                            <input class="form-control" id="${input.id()}" name="${input.name()}" value="${input.value()}">
+                            <input class="form-control${input.invalid() ? " is-invalid" : ""}" id="${input.id()}"
+                                   name="${input.name()}" value="${input.value()}"
+                                   aria-describedby="${input.describedBy(null)}">
+                            @template.admin.fragments.fieldProblem(input = input)
                         </div>
                     @endif
                 @endfor

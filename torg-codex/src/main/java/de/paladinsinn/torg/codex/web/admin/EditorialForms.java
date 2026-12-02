@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -296,6 +297,86 @@ final class EditorialForms {
                 rendering.ownerships().stream().map(ownership -> new EditorialViews.Option(ownership.codexId(),
                         ownership.name() + " (" + ownership.codexId() + ")", ownership.owned())).toList(),
                 rendering.sections().stream().map(section -> new EditorialViews.Section(section.label(), section.html(),
-                        section.text())).toList(), List.of());
+                        section.text())).toList(), List.of(), List.of());
+    }
+
+    /**
+     * Name and element id of an editable form control that a diagnostic can point at.
+     * @param name form parameter name
+     * @param id element id
+     */
+    record Control(String name, String id) {
+    }
+
+    /** The editable controls of the fields, named and identified exactly as {@link #inputs} renders them. */
+    static List<Control> controls(List<Field> fields) {
+        List<Control> controls = new ArrayList<>();
+        for (Field field : fields) {
+            if (!field.mutable()) {
+                continue;
+            }
+            if (field.relationship()) {
+                controls.add(new Control(RELATIONSHIPS + field.key(), "relation-" + field.key()));
+            } else if (field.kind() == Kind.RECORD && !field.repeated()) {
+                field.children().forEach(child -> controls.add(new Control(VALUES + field.key() + "." + child.key(),
+                        "field-" + field.key() + "-" + child.key())));
+            } else {
+                controls.add(new Control(VALUES + field.key(), "field-" + field.key()));
+            }
+        }
+        return controls;
+    }
+
+    /**
+     * Diagnostics per element id of the control they are tied to (FR-021). A field path names its control, a nested
+     * path such as a record child falls back to its field, and a field with several controls is marked on its first
+     * one. Diagnostics without a matching editable control, such as stale revisions or rejected store values, are
+     * left to the summary.
+     */
+    static Map<String, List<String>> problems(List<Control> controls, List<EditorialCatalog.Issue> issues) {
+        Map<String, List<String>> problems = new LinkedHashMap<>();
+        for (var issue : issues) {
+            target(controls, issue.field()).ifPresent(id -> problems.computeIfAbsent(id, key -> new ArrayList<>())
+                    .add(issue.message()));
+        }
+        return problems;
+    }
+
+    private static Optional<String> target(List<Control> controls, String field) {
+        if (field == null || field.isBlank()) {
+            return Optional.empty();
+        }
+        var exact = controls.stream().filter(control -> control.name().equals(VALUES + field)
+                || control.name().equals(RELATIONSHIPS + field)).findFirst();
+        if (exact.isPresent()) {
+            return exact.map(Control::id);
+        }
+        var nested = controls.stream().filter(control -> control.name().startsWith(VALUES + field + ".")).findFirst();
+        if (nested.isPresent()) {
+            return nested.map(Control::id);
+        }
+        int dot = field.indexOf('.');
+        return dot > 0 ? target(controls, field.substring(0, dot)) : Optional.empty();
+    }
+
+    /** The diagnostics of a refused htmx preview that are tied to a control of the fields. */
+    static List<EditorialViews.FieldProblem> fieldProblems(List<Field> fields, List<EditorialCatalog.Issue> issues) {
+        List<EditorialViews.FieldProblem> problems = new ArrayList<>();
+        problems(controls(fields), issues).forEach((id, messages) -> messages.forEach(message ->
+                problems.add(new EditorialViews.FieldProblem(id, message))));
+        return problems;
+    }
+
+    /** The page with every editable control that a diagnostic is tied to marked invalid; the summary is kept. */
+    static EditorialViews.EditPage mark(EditorialViews.EditPage page, List<EditorialCatalog.Issue> issues) {
+        if (issues.isEmpty()) {
+            return page;
+        }
+        var problems = problems(page.inputs().stream().filter(input -> !"readonly".equals(input.kind()))
+                .map(input -> new Control(input.name(), input.id())).toList(), issues);
+        var inputs = page.inputs().stream().map(input -> problems.containsKey(input.id())
+                ? input.toBuilder().problems(problems.get(input.id())).build() : input).toList();
+        return new EditorialViews.EditPage(page.chrome(), page.area(), page.areaLabel(), page.id(), page.name(),
+                page.revision(), inputs, page.messages(), page.saved(), page.preview());
     }
 }

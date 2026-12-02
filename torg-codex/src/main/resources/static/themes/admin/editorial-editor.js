@@ -260,6 +260,17 @@
         });
     }
 
+    document.addEventListener('htmx:beforeSwap', function (event) {
+        var target = event.detail.target;
+        var status = event.detail.xhr ? event.detail.xhr.status : 0;
+        if (target && target.matches && target.matches('[data-relationship-results], [data-link-results]')
+            && (status === 403 || status === 409 || status === 422)) {
+            // Refused searches carry their safe reason, shown below the search box (FR-021).
+            event.detail.shouldSwap = true;
+            event.detail.isError = false;
+        }
+    });
+
     document.addEventListener('keydown', function (event) {
         var input = event.target;
         if (event.key === 'Enter' && input.matches && input.matches('[data-relationship-search]')) {
@@ -301,6 +312,119 @@
         var results = fieldset ? fieldset.querySelector('[data-relationship-results]') : null;
         if (results) {
             results.textContent = 'The search is unavailable. Reload the entry to continue editing.';
+        }
+    });
+}());
+
+/*
+ * Field-level diagnostics (FR-021). Rejected saves and native previews arrive with the affected controls already
+ * marked by the server; refused htmx previews carry the diagnostics tied to controls in a hidden list, which replaces
+ * the marks of the form here, and refused searches mark their search box. Each message is placed directly below its
+ * control (below the EasyMDE editor for Markdown fields) and referenced through aria-describedby; the summary stays
+ * at the top. Only the safe messages of the server are shown, as text.
+ */
+(function () {
+    'use strict';
+
+    function describedBy(control, id, add) {
+        var ids = (control.getAttribute('aria-describedby') || '').split(/\s+/).filter(function (value) {
+            return value && value !== id;
+        });
+        if (add) {
+            ids.unshift(id);
+        }
+        if (ids.length) {
+            control.setAttribute('aria-describedby', ids.join(' '));
+        } else {
+            control.removeAttribute('aria-describedby');
+        }
+    }
+
+    function markdown(control, invalid) {
+        var wrapper = control.closest ? control.closest('.editorial-markdown') : null;
+        if (wrapper) {
+            wrapper.classList.toggle('editorial-field-invalid', invalid);
+        }
+    }
+
+    function clear(form) {
+        form.querySelectorAll('[data-field-problem]').forEach(function (problem) {
+            var control = document.getElementById(problem.getAttribute('data-field-problem'));
+            if (control) {
+                control.classList.remove('is-invalid');
+                describedBy(control, problem.id, false);
+                markdown(control, false);
+            }
+            problem.remove();
+        });
+    }
+
+    function place(control, problem) {
+        var help = document.getElementById(control.id + '-help');
+        if (help && help.parentNode) {
+            help.parentNode.insertBefore(problem, help);
+        } else if (control.tagName === 'FIELDSET') {
+            control.appendChild(problem);
+        } else if (control.type === 'checkbox') {
+            control.parentNode.appendChild(problem);
+        } else {
+            control.parentNode.insertBefore(problem, control.nextSibling);
+        }
+    }
+
+    function mark(form, items) {
+        clear(form);
+        items.forEach(function (item) {
+            var id = item.getAttribute('data-input');
+            var control = id ? document.getElementById(id) : null;
+            if (!control || !form.contains(control)) {
+                return;
+            }
+            var problem = document.getElementById(id + '-problem');
+            if (!problem) {
+                problem = document.createElement('div');
+                problem.className = 'invalid-feedback d-block';
+                problem.id = id + '-problem';
+                problem.setAttribute('data-field-problem', id);
+                place(control, problem);
+                control.classList.add('is-invalid');
+                describedBy(control, problem.id, true);
+                markdown(control, true);
+            }
+            var line = document.createElement('span');
+            line.className = 'd-block';
+            line.textContent = item.textContent;
+            problem.appendChild(line);
+        });
+    }
+
+    function search(target) {
+        var scope = target.closest ? target.closest('[data-relationship], [data-link-picker]') : null;
+        var box = scope ? scope.querySelector('[data-relationship-search], [data-link-search]') : null;
+        if (!box) {
+            return;
+        }
+        var problem = target.querySelector('[data-search-problem]');
+        describedBy(box, box.id + '-problem', false);
+        box.classList.toggle('is-invalid', !!problem);
+        if (problem) {
+            problem.id = box.id + '-problem';
+            describedBy(box, problem.id, true);
+        }
+    }
+
+    document.addEventListener('htmx:afterSwap', function (event) {
+        var target = event.detail.target;
+        if (!target) {
+            return;
+        }
+        if (target.id === 'editorial-preview') {
+            var form = document.getElementById('editorial-form');
+            if (form) {
+                mark(form, Array.prototype.slice.call(target.querySelectorAll('[data-field-problems] [data-input]')));
+            }
+        } else {
+            search(target);
         }
     });
 }());

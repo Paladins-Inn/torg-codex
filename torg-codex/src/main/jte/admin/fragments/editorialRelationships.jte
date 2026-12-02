@@ -3,7 +3,8 @@
 !{var results = relation.results();}
 !{boolean keep = relation.selected().isEmpty() && results.options().stream().noneMatch(option -> option.checked());}
 
-<fieldset class="mb-3 editorial-relationship" id="${input.id()}" aria-describedby="${input.id()}-help" data-relationship>
+<fieldset class="mb-3 editorial-relationship${input.invalid() ? " is-invalid" : ""}" id="${input.id()}"
+          aria-describedby="${input.describedBy(input.id() + "-help")}" data-relationship>
     <legend class="form-label fs-6">${input.label()}</legend>
     <div class="mb-2">
         <span class="form-text d-block">${results.single() ? "Current group" : "Current members"}</span>
@@ -66,6 +67,7 @@
             @template.admin.fragments.editorialRelationshipChoices(results = results)
         </div>
     </div>
+    @template.admin.fragments.fieldProblem(input = input)
     <div class="form-text" id="${input.id()}-help">
         Only records you may edit are offered and can be added or removed. Members you may read but not edit are
         marked read only; members outside your editorial scope are not shown. Both stay unchanged, and removing a

@@ -33,6 +33,13 @@
                     </ul>
                 @endif
             </div>
+            @if(!preview.fields().isEmpty())
+                <ul hidden data-field-problems>
+                    @for(var field : preview.fields())
+                        <li data-input="${field.input()}">${field.message()}</li>
+                    @endfor
+                </ul>
+            @endif
         @elseif("TEASER".equals(preview.visibility()))
             <div class="alert alert-secondary mb-0" role="status">This reader would see the purchase teaser instead of the entry.</div>
         @elseif("HIDDEN".equals(preview.visibility()))

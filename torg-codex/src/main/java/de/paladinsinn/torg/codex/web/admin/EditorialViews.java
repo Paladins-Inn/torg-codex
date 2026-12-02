@@ -97,11 +97,12 @@ public final class EditorialViews {
      * @param relation the members, search and selections of a relationship
      * @param markers publications a Markdown field may name in a DRM condition (Codex ID and label)
      * @param links categories of Codex link targets of a Markdown field (path segment and label)
+     * @param problems safe diagnostics of a rejected save, preview or search tied to this control (FR-021)
      */
-    @lombok.Builder
+    @lombok.Builder(toBuilder = true)
     public record Input(String kind, String name, String id, String label, String value, List<String> choices,
                         List<Row> rows, List<Column> columns, List<String> values, List<Option> options,
-                        Relation relation, List<Option> markers, List<Option> links) {
+                        Relation relation, List<Option> markers, List<Option> links, List<String> problems) {
         public Input {
             value = value == null ? "" : value;
             choices = choices == null ? List.of() : List.copyOf(choices);
@@ -111,7 +112,39 @@ public final class EditorialViews {
             options = options == null ? List.of() : List.copyOf(options);
             markers = markers == null ? List.of() : List.copyOf(markers);
             links = links == null ? List.of() : List.copyOf(links);
+            problems = problems == null ? List.of() : List.copyOf(problems);
         }
+
+        /** Whether the control is marked invalid. */
+        public boolean invalid() {
+            return !problems.isEmpty();
+        }
+
+        /** Element id of the message below the control. */
+        public String problemId() {
+            return id + "-problem";
+        }
+
+        /**
+         * The {@code aria-describedby} value: the message below the control, if any, followed by other descriptions.
+         * @param others ids of further descriptions such as a help text, or {@code null}
+         * @return the ids, or {@code null} when there is nothing to reference
+         */
+        public String describedBy(String others) {
+            if (!invalid()) {
+                return others;
+            }
+            return others == null ? problemId() : problemId() + " " + others;
+        }
+    }
+
+    /**
+     * A diagnostic tied to a form control, sent with an htmx preview fragment so the browser can show it below the
+     * control (FR-021).
+     * @param input element id of the control
+     * @param message safe diagnostic
+     */
+    public record FieldProblem(String input, String message) {
     }
 
     /**
@@ -209,19 +242,21 @@ public final class EditorialViews {
      * @param ownerships ownership switches of the draft's publications: Codex ID, label and whether owned
      * @param sections rendered sections
      * @param problems reasons why no preview could be rendered
+     * @param fields the reasons tied to form controls, for marking them below the control
      */
     public record Preview(String visibility, List<String> products, List<Option> ownerships, List<Section> sections,
-                          List<String> problems) {
+                          List<String> problems, List<FieldProblem> fields) {
         public Preview {
             products = List.copyOf(products);
             ownerships = List.copyOf(ownerships);
             sections = List.copyOf(sections);
             problems = List.copyOf(problems);
+            fields = List.copyOf(fields);
         }
 
-        /** A preview that could not be rendered, with safe reasons. */
-        public static Preview unavailable(List<String> problems) {
-            return new Preview("UNAVAILABLE", List.of(), List.of(), List.of(), problems);
+        /** A preview that could not be rendered, with safe reasons and those tied to form controls. */
+        public static Preview unavailable(List<String> problems, List<FieldProblem> fields) {
+            return new Preview("UNAVAILABLE", List.of(), List.of(), List.of(), problems, fields);
         }
     }
 

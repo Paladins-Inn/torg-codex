@@ -231,6 +231,70 @@ class EditorialCatalogIT extends EditorialTestSupport {
     }
 
     @Test
+    void rejectedInputsAreMarkedWithTheirMessageBelowThemAndTheSummaryKept() throws Exception {
+        var session = chief("catalog-chief-fields");
+        var opened = open(session, 7);
+        assertThat(opened.getHeader("Cache-Control")).contains("no-store");
+        String revision = revision(opened);
+        String current = text(7);
+
+        var markup = save(session, 7, revision, Map.of("values.text", "Fine.\n<IF:" + A + ">unclosed"));
+        assertThat(markup.getStatus()).isEqualTo(422);
+        String page = markup.getContentAsString();
+        assertThat(page).containsPattern("<div class=\"alert alert-danger\"[^>]*>\\s*[^<]+\\s*<ul class=\"mb-0\">")
+                .contains("<li>text: A publication condition is malformed");
+        assertThat(page).containsPattern("<textarea class=\"form-control font-monospace is-invalid\" id=\"field-text\""
+                + "[^>]*aria-describedby=\"field-text-problem field-text-help\"");
+        assertThat(page).containsPattern("<div class=\"invalid-feedback d-block\" id=\"field-text-problem\""
+                + " data-field-problem=\"field-text\">\\s*<span class=\"d-block\">A publication condition is malformed,"
+                + " unclosed or nested \\(line 2, column 1\\)\\.</span>");
+        assertThat(page.indexOf("</textarea>")).isLessThan(page.indexOf("id=\"field-text-problem\""));
+        assertThat(page.indexOf("id=\"field-text-problem\"")).isLessThan(page.indexOf("id=\"field-text-help\""));
+        assertThat(page).doesNotContain("id=\"field-castingTime-problem\"").doesNotContain("id=\"relation-lists-problem\"")
+                .doesNotContain("id=\"field-name-problem\"");
+
+        var name = save(session, 7, revision, Map.of("values.name", ""));
+        assertThat(name.getStatus()).isEqualTo(422);
+        assertThat(name.getContentAsString()).contains("<li>name: ")
+                .containsPattern("<input class=\"form-control is-invalid\" id=\"field-name\"\\s+name=\"values.name\""
+                        + "\\s+value=\"\"\\s+aria-describedby=\"field-name-problem\">\\s*<div class=\"invalid-feedback d-block\""
+                        + " id=\"field-name-problem\" data-field-problem=\"field-name\">");
+
+        var relationship = save(session, 7, revision, Map.of("relationships.lists.add", UUID.randomUUID().toString()));
+        assertThat(relationship.getStatus()).isEqualTo(422);
+        String related = relationship.getContentAsString();
+        assertThat(related).contains("<li>lists: A selected record does not exist")
+                .containsPattern("<fieldset class=\"mb-3 editorial-relationship is-invalid\" id=\"relation-lists\""
+                        + "\\s+aria-describedby=\"relation-lists-problem relation-lists-help\"")
+                .containsPattern("id=\"relation-lists-problem\" data-field-problem=\"relation-lists\">\\s*"
+                        + "<span class=\"d-block\">A selected record does not exist");
+        assertThat(related.indexOf("id=\"relation-lists-results\"")).isLessThan(related.indexOf("id=\"relation-lists-problem\""));
+        assertThat(related.indexOf("id=\"relation-lists-problem\"")).isLessThan(related.indexOf("id=\"relation-lists-help\""));
+        assertThat(related).doesNotContain("id=\"field-text-problem\"");
+
+        var store = save(session, 7, revision, Map.of("values.axiom", "x".repeat(40)));
+        assertThat(store.getStatus()).isEqualTo(422);
+        assertThat(store.getContentAsString()).contains("The catalog store rejected a value")
+                .doesNotContain("is-invalid").doesNotContain("invalid-feedback");
+
+        var preview = mvc.perform(post(path(7) + "/preview").session(session).with(csrf()).header("HX-Request", "true")
+                .param("revision", revision).param("values.text", "See <spell:catalog-missing-target>."))
+                .andReturn().getResponse();
+        assertThat(preview.getStatus()).isEqualTo(422);
+        assertThat(preview.getHeader("Cache-Control")).contains("no-store");
+        assertThat(preview.getContentAsString()).contains("cannot be previewed")
+                .containsPattern("<li data-input=\"field-text\">A Codex reference points to no existing entry"
+                        + " \\(line 1, column 5\\)\\.</li>")
+                .doesNotContain("catalog-missing-target");
+        var nativePreview = mvc.perform(post(path(7) + "/preview").session(session).with(csrf())
+                .param("revision", revision).param("values.text", "See <spell:catalog-missing-target>."))
+                .andReturn().getResponse();
+        assertThat(nativePreview.getContentAsString()).contains("id=\"field-text-problem\"")
+                .containsPattern("class=\"form-control font-monospace is-invalid\" id=\"field-text\"");
+        assertThat(text(7)).isEqualTo(current);
+    }
+
+    @Test
     void chiefCreatesAndUpdatesEveryCategoryWithTypedFields() throws Exception {
         var session = chief("catalog-chief-matrix");
         Map<String, UUID> created = new java.util.LinkedHashMap<>();
