@@ -9,16 +9,24 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * Maps verified OIDC principals to local editor UUIDs and maintains their unique display names (FR-017, FR-018).
+ * Issuer, subject and display names are never logged.
+ */
 @Repository
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @RequiredArgsConstructor
 public class JpaEditorialIdentityAdapter implements EditorialIdentityPort {
-    private final EditorialIdentityRepository identities;
-
     private static final int MAX_ATTEMPTS = 3;
+    /** Audit target category of editor identities; display names are never audited, only the change itself. */
+    private static final String AUDIT_CATEGORY = "editor";
+    private static final String RENAME_ACTION = "rename";
+    private final EditorialIdentityRepository identities;
+    private final JpaEditorialAuditAdapter audit;
 
     @Override
     public Optional<UUID> resolveActive(String verifiedIssuer, String verifiedSubject, String preferredUsername) {
@@ -33,6 +41,36 @@ public class JpaEditorialIdentityAdapter implements EditorialIdentityPort {
     @Override
     public Optional<String> displayName(UUID editor) {
         return identities.findById(editor).map(EditorialIdentity::getDisplayName);
+    }
+
+    @Override
+    public List<Editor> active() {
+        return identities.findAllByClosedAtIsNullOrderByDisplayNameAscIdAsc().stream()
+                .map(identity -> new Editor(identity.getId(), identity.getDisplayName())).toList();
+    }
+
+    /**
+     * Stores the name and its metadata-only audit entry in one transaction; the unique constraint
+     * {@code uq_editorial_identity_display_name} rejects a duplicate and rolls both back.
+     */
+    @Override
+    @Transactional
+    public boolean rename(UUID actor, UUID editor, String displayName) {
+        var identity = identities.findById(editor).filter(candidate -> candidate.getClosedAt() == null);
+        if (identity.isEmpty()) {
+            return false;
+        }
+        if (displayName.equals(identity.get().getDisplayName())) {
+            return true;
+        }
+        identity.get().setDisplayName(displayName);
+        try {
+            identities.saveAndFlush(identity.get());
+        } catch (DataIntegrityViolationException taken) {
+            throw new DuplicateDisplayNameException();
+        }
+        audit.append(actor, AUDIT_CATEGORY, editor, RENAME_ACTION, 0L);
+        return true;
     }
 
     private EditorialIdentity create(String issuer, String subject, String preferredUsername) {

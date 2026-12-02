@@ -714,8 +714,10 @@ class Choices {
 
 
 class Chrome {
+	{field} -editor : String
 	{field} -title : String
 	{method} +csrf () : CsrfViewModel
+	{method} +editor () : String
 	{method} +equals ( o : Object ) : boolean
 	{method} +hashCode () : int
 	{method} +title () : String
@@ -1223,6 +1225,10 @@ interface DriveThruRpgProductPort {
 }
 
 
+class DuplicateDisplayNameException {
+}
+
+
 class EditPage {
 	{field} -area : String
 	{field} -areaLabel : String
@@ -1247,6 +1253,47 @@ class EditPage {
 	{method} +revision () : String
 	{method} +saved () : boolean
 	{method} +toString () : String
+}
+
+
+class Editor {
+	{field} -displayName : String
+	{field} -id : UUID
+	{field} -self : boolean
+	{method} +displayName () : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +id () : UUID
+	{method} +self () : boolean
+	{method} +toString () : String
+}
+
+
+class Editor {
+	{field} -displayName : String
+	{field} -id : UUID
+	{method} +displayName () : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +id () : UUID
+	{method} +toString () : String
+}
+
+
+class EditorRow {
+	{field} -displayName : String
+	{field} -id : UUID
+	{field} -problem : String
+	{field} -self : boolean
+	{field} -value : String
+	{method} +displayName () : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +id () : UUID
+	{method} +problem () : String
+	{method} +self () : boolean
+	{method} +toString () : String
+	{method} +value () : String
 }
 
 
@@ -1289,11 +1336,13 @@ interface EditorialApiMapper {
 	{method}  {static} -ids ( field : String , values : Object , issues : List ) : Set
 	{method} +kind ( kind : Kind ) : String
 	{method}  {static} -strings ( map : Map ) : Map
+	{method}  {abstract} +toDto ( editor : Editor ) : Editor
 	{method}  {abstract} +toDto ( field : Field ) : Field
 	{method}  {abstract} +toDto ( issue : Issue ) : Issue
 	{method}  {abstract} +toDto ( page : Page ) : Results
 	{method}  {abstract} +toDto ( record : Record ) : Record
 	{method}  {abstract} +toDto ( summary : Summary ) : Result
+	{method}  {abstract} +toEditorDtos ( editors : List ) : List
 	{method}  {abstract} +toFieldDtos ( fields : List ) : List
 	{method}  {abstract} +toIssueDtos ( issues : List ) : List
 	{method}  {static} -unknown ( body : Map , allowed : Set , prefix : String , issues : List ) : void
@@ -1302,11 +1351,13 @@ interface EditorialApiMapper {
 
 class EditorialApiMapperImpl {
 	{method} #summaryListToResultList ( list : List ) : List
+	{method} +toDto ( editor : Editor ) : Editor
 	{method} +toDto ( field : Field ) : Field
 	{method} +toDto ( issue : Issue ) : Issue
 	{method} +toDto ( page : Page ) : Results
 	{method} +toDto ( record : Record ) : Record
 	{method} +toDto ( summary : Summary ) : Result
+	{method} +toEditorDtos ( editors : List ) : List
 	{method} +toFieldDtos ( fields : List ) : List
 	{method} +toIssueDtos ( issues : List ) : List
 }
@@ -1360,6 +1411,7 @@ class EditorialCatalogApiController {
 
 class EditorialCatalogConfiguration {
 	{method} ~editorialCatalog ( sources : EditorialSources , permissions : ObjectProvider , actors : ObjectProvider , writer : EditorialCatalogWritePort , references : EditorialReferenceLookup , registry : ObjectProvider , relationships : EditorialRelationships ) : EditorialCatalogService
+	{method} ~editorialDisplayNames ( actors : ObjectProvider , permissions : ObjectProvider , identities : EditorialIdentityPort , meters : MeterRegistry ) : EditorialDisplayNames
 	{method} ~editorialOperations ( editorialCatalog : EditorialCatalogService , editorialPreview : EditorialDraftPreview , meters : MeterRegistry ) : ObservedEditorialCatalog
 	{method} ~editorialPreview ( editorialCatalog : EditorialCatalogService , markupService : TorgMarkupService ) : EditorialDraftPreview
 	{method} ~editorialRelationships ( sources : EditorialSources , lookup : EditorialRelationshipLookup , writer : EditorialCatalogWritePort ) : EditorialRelationships
@@ -1384,6 +1436,7 @@ class EditorialCatalogController {
 	{field} {static} -RESULTS_FRAGMENT : String
 	{field} {static} -REVISION : Pattern
 	{field} {static} -UNAVAILABLE : String
+	{field} -chromes : EditorialChrome
 	{method}  {static} -areas ( current : String ) : List
 	{method} -assignable ( area : String , fields : List , record : UUID ) : List
 	{method} -authoring ( area : String , fields : List ) : Authoring
@@ -1475,6 +1528,48 @@ class EditorialDetail {
 	{method} +hashCode () : int
 	{method} +source () : ProductBoundEntry
 	{method} +toString () : String
+}
+
+
+class EditorialDisplayNameApiController {
+	{field} {static} -NO_STORE : CacheControl
+	{method} +editors () : ResponseEntity
+	{method} +rename ( id : UUID , change : DisplayNameChange ) : ResponseEntity
+}
+
+
+class EditorialDisplayNameController {
+	{field} {static} -MODEL : String
+	{field} {static} -PATH : String
+	{field} {static} -TITLE : String
+	{field} {static} -VIEW : String
+	{field} -chromes : EditorialChrome
+	{method} -chrome ( title : String , view : String , model : Model , request : HttpServletRequest ) : String
+	{method} +editors ( saved : String , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
+	{method} -failure ( failure : EditorialCatalogException , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
+	{method} -page ( rejected : Rejected , message : Message , request : HttpServletRequest ) : EditorsPage
+	{method} +rename ( id : UUID , displayName : String , model : Model , request : HttpServletRequest , response : HttpServletResponse ) : String
+	{method}  {static} -row ( editor : Editor , rejected : Rejected ) : EditorRow
+}
+
+
+class EditorialDisplayNameService {
+	{method} +current () : Editor
+	{method}  {static} -denied () : EditorialCatalogException
+	{method} +editors () : List
+	{method}  {static} -issue ( code : String , message : String ) : EditorialCatalogException
+	{method} +rename ( editor : UUID , displayName : String ) : Editor
+	{method} -self () : UUID
+	{method}  {static} -validated ( displayName : String ) : String
+}
+
+
+interface EditorialDisplayNames {
+	{field} {static} +FIELD : String
+	{field} {static} +MAX_LENGTH : int
+	{method}  {abstract} +current () : Editor
+	{method}  {abstract} +editors () : List
+	{method}  {abstract} +rename ( editor : UUID , displayName : String ) : Editor
 }
 
 
@@ -1608,7 +1703,9 @@ class EditorialIdentity {
 
 
 interface EditorialIdentityPort {
+	{method}  {abstract} +active () : List
 	{method}  {abstract} +displayName ( editor : UUID ) : Optional
+	{method}  {abstract} +rename ( actor : UUID , editor : UUID , displayName : String ) : boolean
 	{method}  {abstract} +resolveActive ( verifiedIssuer : String , verifiedSubject : String , preferredUsername : String ) : Optional
 }
 
@@ -1617,6 +1714,7 @@ interface EditorialIdentityRepository {
 	{method}  {abstract} +close ( account : UUID , now : Instant , deadline : Instant ) : int
 	{method}  {abstract} +existsByDisplayName ( displayName : String ) : boolean
 	{method}  {abstract} +existsByDisplayNameAndIdNot ( displayName : String , id : UUID ) : boolean
+	{method}  {abstract} +findAllByClosedAtIsNullOrderByDisplayNameAscIdAsc () : List
 	{method}  {abstract} +findByIssuerAndSubject ( issuer : String , subject : String ) : Optional
 	{method}  {abstract} +purge ( now : Instant ) : int
 	{method}  {abstract} +setHold ( account : UUID , held : boolean ) : int
@@ -1654,6 +1752,7 @@ class EditorialPage {
 
 
 interface EditorialPermissionsPort {
+	{method} +chief () : boolean
 	{method}  {abstract} +current ( operation : Operation ) : Grants
 }
 
@@ -1749,6 +1848,17 @@ class EditorialSummary {
 
 
 class EditorialViews {
+}
+
+
+class EditorsPage {
+	{method} +chrome () : Chrome
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +message () : Message
+	{method} +others () : List
+	{method} +self () : EditorRow
+	{method} +toString () : String
 }
 
 
@@ -2358,10 +2468,14 @@ class JpaEditorialCatalogWriter {
 
 
 class JpaEditorialIdentityAdapter {
+	{field} {static} -AUDIT_CATEGORY : String
 	{field} {static} -MAX_ATTEMPTS : int
+	{field} {static} -RENAME_ACTION : String
+	{method} +active () : List
 	{method} -create ( issuer : String , subject : String , preferredUsername : String ) : EditorialIdentity
 	{method} +displayName ( editor : UUID ) : Optional
 	{method} -initialDisplayName ( issuer : String , subject : String , preferredUsername : String ) : String
+	{method} +rename ( actor : UUID , editor : UUID , displayName : String ) : boolean
 	{method} +resolveActive ( verifiedIssuer : String , verifiedSubject : String , preferredUsername : String ) : Optional
 }
 
@@ -5776,7 +5890,6 @@ EditorialCatalogApiController *--  EditorialCatalog : catalog
 EditorialCatalogConfiguration "1" o-- "0..*"  CatalogArea : RESTRICTED
 EditorialCatalogController *--  EditorialCatalog : catalog
 EditorialCatalogController *--  EditorialPreview : previews
-EditorialCatalogController *--  WebNotificationSupport : notifications
 EditorialCatalogException "1" o-- "0..*"  Issue : issues
 EditorialCatalogException *--  Reason : reason
 EditorialCatalogService "1" o-- "0..*"  CatalogArea : BY_ID
@@ -5790,6 +5903,13 @@ EditorialCatalogService *--  EditorialRelationships : relationships
 EditorialCatalogService *--  EditorialSources : sources
 EditorialCatalogService ..|>  EditorialCatalog
 EditorialDetail *--  ProductBoundEntry : source
+EditorialDisplayNameApiController *--  EditorialApiMapper : mapper
+EditorialDisplayNameApiController *--  EditorialDisplayNames : names
+EditorialDisplayNameController *--  EditorialDisplayNames : names
+EditorialDisplayNameService *--  EditorialActorPort : actors
+EditorialDisplayNameService *--  EditorialIdentityPort : identities
+EditorialDisplayNameService *--  EditorialPermissionsPort : permissions
+EditorialDisplayNameService ..|>  EditorialDisplayNames
 EditorialDraftPreview *--  CatalogAccessPolicy : policy
 EditorialDraftPreview *--  ConditionalBlockProcessor : conditions
 EditorialDraftPreview *--  EditorialCatalogService : catalog
@@ -5806,6 +5926,10 @@ EditorialRelationships *--  EditorialCatalogWritePort : revisions
 EditorialRelationships *--  EditorialRelationshipLookup : lookup
 EditorialRelationships *--  EditorialSources : sources
 EditorialSources "1" o-- "0..*"  CatalogArea : sources
+EditorsPage "1" o-- "0..*"  EditorRow : others
+EditorsPage *--  Chrome : chrome
+EditorsPage *--  EditorRow : self
+EditorsPage *--  Message : message
 EmbeddedReferences *--  CatalogArea : targetArea
 EmbeddedReferences ..|>  DetailSectionDescriptor
 EntityDetailDto "1" o-- "0..*"  PublicationRefDto : publications
@@ -5887,6 +6011,7 @@ JpaEditorialCatalogWriter *--  JpaEditorialAuditAdapter : audit
 JpaEditorialCatalogWriter *--  JpaEditorialRelationships : relationships
 JpaEditorialCatalogWriter ..|>  EditorialCatalogWritePort
 JpaEditorialIdentityAdapter *--  EditorialIdentityRepository : identities
+JpaEditorialIdentityAdapter *--  JpaEditorialAuditAdapter : audit
 JpaEditorialIdentityAdapter ..|>  EditorialIdentityPort
 JpaEditorialPublicationResourceAdapter *--  EditorialPublicationResourceRepository : resources
 JpaEditorialPublicationResourceAdapter *--  PublicationRepository : publications

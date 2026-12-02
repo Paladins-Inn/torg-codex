@@ -38,11 +38,12 @@ Role assignments, UMA grants, tokens and IdP sessions are never stored locally; 
 Token signatures are verified with the issuer's published JWKS; no signing key is deployed with the application.
 The OIDC client secrets (`EDITORIAL_BROWSER_CLIENT_SECRET`, `EDITORIAL_PROTECTION_CLIENT_SECRET`), the database credentials and any {adr-009} encryption keys are supplied as deployment secrets (for example Kubernetes Secrets mounted as environment variables) and rotated there.
 They never appear in source control, images, logs or metrics.
-Editorial logs and the `torg.codex.editorial.operations` timer carry only the operation, category and outcome; never record identities, source, drafts, tokens, subjects or display names.
+Editorial logs, the `torg.codex.editorial.operations` timer and the `torg.codex.editorial.editors` timer of display-name listings and changes carry only the operation, category (where applicable) and outcome; never record identities, source, drafts, tokens, subjects or display names.
 
 ==== Audit reviewers
 
 Successful editorial writes append a metadata-only audit row (actor UUID, target category and UUID, time, action and resulting revision) in the same transaction.
+A display-name change is audited the same way with target category `editor`, the renamed editor's UUID, action `rename` and resulting revision `0`; neither the old nor the new name is recorded.
 After running `db-updater`, the database owner provisions the audit view role
 with `operations/postgresql/provision-audit-reviewer.sql` from `torg-codex-data`.
 Grant `torg_editorial_audit_reviewer` only to authorized operational reviewers

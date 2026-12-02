@@ -13,6 +13,15 @@ public interface EditorialPermissionsPort {
     EditorialScope.Grants current(Operation operation);
 
     /**
+     * Whether the current caller is the chief editor, for operations that need no publication grants such as
+     * display-name changes.
+     * @throws UnavailableException when a required authorization service cannot be reached
+     */
+    default boolean chief() {
+        return current(Operation.READ).chief();
+    }
+
+    /**
      * The authorization service required to establish the effective grants is unavailable. Callers fail closed and
      * report the outage without retrying under weaker permissions.
      */

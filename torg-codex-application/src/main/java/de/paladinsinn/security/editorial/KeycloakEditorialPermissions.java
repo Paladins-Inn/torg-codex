@@ -101,6 +101,12 @@ public final class KeycloakEditorialPermissions implements EditorialPermissionsP
         return new Eligible(chief, resources);
     }
 
+    /** Chief status from the verified roles alone: no UMA exchange, as display names need no publication grants. */
+    @Override
+    public boolean chief() {
+        return eligible(SecurityContextHolder.getContext().getAuthentication()).chief();
+    }
+
     @Override
     public EditorialScope.Grants current(Operation operation) {
         Objects.requireNonNull(operation);

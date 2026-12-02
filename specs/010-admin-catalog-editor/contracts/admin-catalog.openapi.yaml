@@ -183,6 +183,56 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/Problem' }
         default: { $ref: '#/components/responses/Problem' }
+  /api/admin/editors:
+    get:
+      operationId: listEditorialEditors
+      description: |
+        Editors whose display name the caller may change (FR-017, FR-018): every active editor for
+        ROLE_CHIEF_EDITOR, otherwise only the caller. Sorted by display name. Display names grant no permissions and
+        never expose the identity provider's issuer or subject of an editor. Needs no publication scope, so a plain
+        admin access token is accepted without an UMA challenge.
+      responses:
+        '200':
+          description: Editors with their display names.
+          content:
+            application/vnd.1.3.6.1.4.1.33132.1.v1+json:
+              schema: { $ref: '#/components/schemas/EditorList' }
+        '401': { $ref: '#/components/responses/Authentication' }
+        '403': { $ref: '#/components/responses/Denied' }
+        default: { $ref: '#/components/responses/Problem' }
+  /api/admin/editors/{editor}/display-name:
+    parameters:
+      - name: editor
+        in: path
+        required: true
+        description: Local editor UUID as listed by listEditorialEditors.
+        schema: { type: string, format: uuid }
+    put:
+      operationId: renameEditorialEditor
+      description: |
+        Changes an editor's display name. Every editor may change their own; only ROLE_CHIEF_EDITOR may change
+        another editor's, otherwise 403 whatever the proposal. Surrounding whitespace is removed. Blank names, names
+        longer than 100 characters or containing control characters, and names already used by another editor answer
+        422 with an issue for the field `displayName` (codes `required`, `length`, `characters`, `taken`); the stored
+        name stays unchanged. An unknown or closed editor answers 404 to the chief editor. Later logins never
+        overwrite a changed name. A metadata-only audit entry (actor, editor, time, action) records the change.
+        Needs no publication scope, so a plain admin access token is accepted without an UMA challenge.
+      requestBody:
+        required: true
+        content:
+          application/vnd.1.3.6.1.4.1.33132.1.v1+json:
+            schema: { $ref: '#/components/schemas/DisplayNameChange' }
+      responses:
+        '200':
+          description: The display name was changed.
+          content:
+            application/vnd.1.3.6.1.4.1.33132.1.v1+json:
+              schema: { $ref: '#/components/schemas/Editor' }
+        '401': { $ref: '#/components/responses/Authentication' }
+        '403': { $ref: '#/components/responses/Denied' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
 components:
   securitySchemes:
     adminBearer:
@@ -365,6 +415,33 @@ components:
           type: array
           uniqueItems: true
           items: { type: string, format: uuid }
+    Editor:
+      type: object
+      additionalProperties: false
+      required: [id, displayName, self]
+      properties:
+        id: { type: string, format: uuid }
+        displayName:
+          type: string
+          minLength: 1
+          description: Unique display name. Names assigned at first login may exceed the 100 characters allowed for changes.
+        self:
+          type: boolean
+          description: Whether this is the calling editor.
+    EditorList:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Editor' }
+    DisplayNameChange:
+      type: object
+      additionalProperties: false
+      required: [displayName]
+      properties:
+        displayName: { type: string }
     Problem:
       type: object
       required: [code, message]

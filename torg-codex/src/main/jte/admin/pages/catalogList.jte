@@ -1,6 +1,6 @@
 @param de.paladinsinn.torg.codex.web.admin.EditorialViews.ListPage page
 
-@template.admin.layout.page(title = page.chrome().title(), csrf = page.chrome().csrf(), toastRegion = page.chrome().toasts(), content = @`
+@template.admin.layout.page(title = page.chrome().title(), csrf = page.chrome().csrf(), toastRegion = page.chrome().toasts(), editor = page.chrome().editor(), content = @`
     <nav class="mb-3" aria-label="Catalog categories">
         <ul class="nav nav-pills flex-wrap gap-1" id="editorial-areas">
             @for(var area : page.areas())

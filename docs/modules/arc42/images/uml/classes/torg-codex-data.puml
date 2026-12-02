@@ -211,6 +211,7 @@ interface EditorialIdentityRepository {
 	{method}  {abstract} +close ( account : UUID , now : Instant , deadline : Instant ) : int
 	{method}  {abstract} +existsByDisplayName ( displayName : String ) : boolean
 	{method}  {abstract} +existsByDisplayNameAndIdNot ( displayName : String , id : UUID ) : boolean
+	{method}  {abstract} +findAllByClosedAtIsNullOrderByDisplayNameAscIdAsc () : List
 	{method}  {abstract} +findByIssuerAndSubject ( issuer : String , subject : String ) : Optional
 	{method}  {abstract} +purge ( now : Instant ) : int
 	{method}  {abstract} +setHold ( account : UUID , held : boolean ) : int
@@ -338,10 +339,14 @@ class JpaEditorialCatalogWriter {
 
 
 class JpaEditorialIdentityAdapter {
+	{field} {static} -AUDIT_CATEGORY : String
 	{field} {static} -MAX_ATTEMPTS : int
+	{field} {static} -RENAME_ACTION : String
+	{method} +active () : List
 	{method} -create ( issuer : String , subject : String , preferredUsername : String ) : EditorialIdentity
 	{method} +displayName ( editor : UUID ) : Optional
 	{method} -initialDisplayName ( issuer : String , subject : String , preferredUsername : String ) : String
+	{method} +rename ( actor : UUID , editor : UUID , displayName : String ) : boolean
 	{method} +resolveActive ( verifiedIssuer : String , verifiedSubject : String , preferredUsername : String ) : Optional
 }
 
@@ -1090,6 +1095,7 @@ JpaEditorialCatalogWriter *--  EditorialEntityMapper : mapper
 JpaEditorialCatalogWriter *--  JpaEditorialAuditAdapter : audit
 JpaEditorialCatalogWriter *--  JpaEditorialRelationships : relationships
 JpaEditorialIdentityAdapter *--  EditorialIdentityRepository : identities
+JpaEditorialIdentityAdapter *--  JpaEditorialAuditAdapter : audit
 JpaEditorialPublicationResourceAdapter *--  EditorialPublicationResourceRepository : resources
 JpaEditorialPublicationResourceAdapter *--  PublicationRepository : publications
 JpaEditorialRelationships *--  JpaEditorialAuditAdapter : audit

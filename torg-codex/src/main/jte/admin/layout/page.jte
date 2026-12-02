@@ -1,6 +1,7 @@
 @param String title = "Torg Codex Administration"
 @param de.paladinsinn.torg.codex.web.notification.CsrfViewModel csrf = null
 @param de.paladinsinn.torg.codex.web.notification.ToastRegionViewModel toastRegion = null
+@param String editor = null
 @param gg.jte.Content content
 @param gg.jte.Content head = null
 @param gg.jte.Content scripts = null
@@ -28,6 +29,10 @@
 <body class="codex-admin-theme" hx-history="false">
 <header class="navbar navbar-dark codex-admin-navbar px-3">
     <span class="navbar-brand mb-0 h1"><i class="bi bi-sliders me-2"></i>Torg Codex Admin</span>
+    @if(editor != null)
+        <a class="navbar-text ms-auto text-decoration-none" id="admin-editor" href="/admin/editors"
+           title="Change your display name"><i class="bi bi-person-circle me-1"></i>${editor}</a>
+    @endif
 </header>
 <div id="admin-toast-container"
      class="toast-container position-fixed top-0 end-0 p-3 admin-toast-region"

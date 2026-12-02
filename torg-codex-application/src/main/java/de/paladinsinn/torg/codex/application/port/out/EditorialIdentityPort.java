@@ -1,5 +1,6 @@
 package de.paladinsinn.torg.codex.application.port.out;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -26,4 +27,38 @@ public interface EditorialIdentityPort {
      * @return the display name, or empty when the editor is unknown
      */
     Optional<String> displayName(UUID editor);
+
+    /**
+     * A local editor identity with its display name.
+     * @param id local editor UUID
+     * @param displayName unique display name
+     */
+    record Editor(UUID id, String displayName) {
+    }
+
+    /**
+     * Returns the active (not closed) editors.
+     *
+     * @return the editors sorted by display name and UUID
+     */
+    List<Editor> active();
+
+    /**
+     * Changes the display name of an active editor and records a metadata-only audit entry (actor, target, time and
+     * action, never the name) in the same transaction. Uniqueness is enforced by the store.
+     *
+     * @param actor the local UUID of the editor making the change
+     * @param editor the local UUID of the renamed editor
+     * @param displayName the new, already validated display name
+     * @return {@code false} when the editor is unknown or closed; nothing was changed
+     * @throws DuplicateDisplayNameException when another editor already uses the name; nothing was changed
+     */
+    boolean rename(UUID actor, UUID editor, String displayName);
+
+    /** The display name is already used by another editor; nothing was changed. */
+    final class DuplicateDisplayNameException extends RuntimeException {
+        public DuplicateDisplayNameException() {
+            super("Display name already in use", null, false, false);
+        }
+    }
 }

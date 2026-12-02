@@ -323,6 +323,34 @@ interface DriveThruRpgProductPort {
 }
 
 
+class DuplicateDisplayNameException {
+}
+
+
+class Editor {
+	{field} -displayName : String
+	{field} -id : UUID
+	{method} +displayName () : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +id () : UUID
+	{method} +toString () : String
+}
+
+
+class Editor {
+	{field} -displayName : String
+	{field} -id : UUID
+	{field} -self : boolean
+	{method} +displayName () : String
+	{method} +equals ( o : Object ) : boolean
+	{method} +hashCode () : int
+	{method} +id () : UUID
+	{method} +self () : boolean
+	{method} +toString () : String
+}
+
+
 interface EditorialAccountLifecyclePort {
 	{method}  {abstract} +close ( account : UUID , now : Instant ) : int
 	{method}  {abstract} +purge ( now : Instant ) : int
@@ -411,6 +439,26 @@ class EditorialDetail {
 }
 
 
+class EditorialDisplayNameService {
+	{method} +current () : Editor
+	{method}  {static} -denied () : EditorialCatalogException
+	{method} +editors () : List
+	{method}  {static} -issue ( code : String , message : String ) : EditorialCatalogException
+	{method} +rename ( editor : UUID , displayName : String ) : Editor
+	{method} -self () : UUID
+	{method}  {static} -validated ( displayName : String ) : String
+}
+
+
+interface EditorialDisplayNames {
+	{field} {static} +FIELD : String
+	{field} {static} +MAX_LENGTH : int
+	{method}  {abstract} +current () : Editor
+	{method}  {abstract} +editors () : List
+	{method}  {abstract} +rename ( editor : UUID , displayName : String ) : Editor
+}
+
+
 class EditorialDraftPreview {
 	{field} -conditions : ConditionalBlockProcessor
 	{field} -markup : TorgMarkupService
@@ -490,7 +538,9 @@ class EditorialFields {
 
 
 interface EditorialIdentityPort {
+	{method}  {abstract} +active () : List
 	{method}  {abstract} +displayName ( editor : UUID ) : Optional
+	{method}  {abstract} +rename ( actor : UUID , editor : UUID , displayName : String ) : boolean
 	{method}  {abstract} +resolveActive ( verifiedIssuer : String , verifiedSubject : String , preferredUsername : String ) : Optional
 }
 
@@ -522,6 +572,7 @@ class EditorialPage {
 
 
 interface EditorialPermissionsPort {
+	{method} +chief () : boolean
 	{method}  {abstract} +current ( operation : Operation ) : Grants
 }
 
@@ -1233,6 +1284,10 @@ EditorialCatalogService *--  EditorialReferenceLookup : references
 EditorialCatalogService *--  EditorialRelationships : relationships
 EditorialCatalogService *--  EditorialSources : sources
 EditorialCatalogService ..|>  EditorialCatalog
+EditorialDisplayNameService *--  EditorialActorPort : actors
+EditorialDisplayNameService *--  EditorialIdentityPort : identities
+EditorialDisplayNameService *--  EditorialPermissionsPort : permissions
+EditorialDisplayNameService ..|>  EditorialDisplayNames
 EditorialDraftPreview *--  EditorialCatalogService : catalog
 EditorialDraftPreview ..|>  EditorialPreview
 EditorialMarkupValidator *--  EditorialReferenceLookup : lookup

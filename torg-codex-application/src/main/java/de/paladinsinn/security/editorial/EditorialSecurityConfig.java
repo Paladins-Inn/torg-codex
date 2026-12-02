@@ -59,6 +59,7 @@ import static jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED;
 public class EditorialSecurityConfig {
     private static final String START = "/admin/oauth2/authorization/editorial";
     private static final String WWW_AUTHENTICATE = "WWW-Authenticate";
+    private static final String EDITORS = "/api/admin/editors";
     private static final String API_MEDIA_TYPE = "application/vnd.1.3.6.1.4.1.33132.1.v1+json";
     private static final int API_CHAIN_ORDER = -2;
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
@@ -128,7 +129,8 @@ public class EditorialSecurityConfig {
                         if (auth instanceof JwtAuthenticationToken jwt) {
                             try {
                                 var eligible = permissions.eligible(auth);
-                                if (!eligible.chief() && !jwt.getToken().hasClaim("authorization")) {
+                                if (!eligible.chief() && !jwt.getToken().hasClaim("authorization")
+                                        && !editorsPath(req)) {
                                     var op = "GET".equals(req.getMethod()) || "HEAD".equals(req.getMethod()) ? Operation.READ : Operation.WRITE;
                                     var ticket = permissions.ticket(eligible, op);
                                     res.setHeader(WWW_AUTHENTICATE, "UMA as_uri=\"" + provider.issuer() + "\", ticket=\"" + ticket + "\"");
@@ -261,6 +263,12 @@ public class EditorialSecurityConfig {
         } catch (JwtException | NullPointerException ex) {
             throw new OAuth2AuthenticationException("invalid_token");
         }
+    }
+
+    /** Display names need no publication scope, so plain admin access tokens skip the UMA challenge there. */
+    private static boolean editorsPath(HttpServletRequest req) {
+        String path = req.getRequestURI().substring(req.getContextPath().length());
+        return EDITORS.equals(path) || path.startsWith(EDITORS + "/");
     }
 
     /** Whether a failure escaping the admin surfaces was caused by an unavailable authorization service. */

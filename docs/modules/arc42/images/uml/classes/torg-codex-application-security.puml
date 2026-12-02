@@ -178,6 +178,7 @@ class EditorialSecurityConfig {
 	{field} {static} -API_CHAIN_ORDER : int
 	{field} {static} -API_MEDIA_TYPE : String
 	{field} {static} -CONNECT_TIMEOUT : Duration
+	{field} {static} -EDITORS : String
 	{field} {static} -READ_TIMEOUT : Duration
 	{field} {static} -START : String
 	{field} {static} -WWW_AUTHENTICATE : String
@@ -190,6 +191,7 @@ class EditorialSecurityConfig {
 	{method}  {static} ~editorialProvider ( clients : ObjectProvider , decoders : ObjectProvider , resources : OAuth2ResourceServerProperties ) : EditorialProvider
 	{method} ~editorialPublicationReconciler ( registry : EditorialPublicationRegistry ) : EditorialPublicationReconciler
 	{method} ~editorialPublicationRegistry ( mappings : EditorialPublicationResources ) : EditorialPublicationRegistry
+	{method}  {static} -editorsPath ( req : HttpServletRequest ) : boolean
 	{method}  {static} -problem ( res : HttpServletResponse , status : int , code : String ) : void
 	{method}  {static} -unavailable ( failure : Throwable ) : boolean
 }
@@ -218,6 +220,7 @@ class KeycloakEditorialPermissions {
 	{field} -identities : EditorialIdentityPort
 	{field} -provider : EditorialProvider
 	{field} -publications : EditorialPublicationResources
+	{method} +chief () : boolean
 	{method}  {static} -credential ( auth : Authentication ) : Credential
 	{method} +current ( operation : Operation ) : Grants
 	{method} +currentEditor () : Optional

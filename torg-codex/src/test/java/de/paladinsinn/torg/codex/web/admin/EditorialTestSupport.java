@@ -26,6 +26,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -66,6 +67,7 @@ public abstract class EditorialTestSupport {
     public static final String MEDIA_TYPE = "application/vnd.1.3.6.1.4.1.33132.1.v1+json";
     private static final String START = "/admin/oauth2/authorization/editorial";
     private static final int ID_TOKEN_SECONDS = 600;
+    private static final String PREFERRED_USERNAME = "preferred_username";
     protected static final WireMockServer IDP = startIdentityProvider();
     private static final RSAKey KEY = signingKey();
 
@@ -100,8 +102,20 @@ public abstract class EditorialTestSupport {
 
     /** A validated admin access token, or an RPT when {@code permissions} is not {@code null}. */
     public static String accessToken(String subject, Collection<String> roles, List<Map<String, Object>> permissions) {
-        return sign(subject, "Bearer", "editor-api", roles, ID_TOKEN_SECONDS, null,
-                permissions == null ? null : Map.of("permissions", permissions));
+        return accessToken(subject, null, roles, permissions);
+    }
+
+    /** Like {@link #accessToken(String, Collection, List)} with a {@code preferred_username} claim unless {@code null}. */
+    public static String accessToken(String subject, String preferredUsername, Collection<String> roles,
+                                     List<Map<String, Object>> permissions) {
+        Map<String, Object> claims = new HashMap<>();
+        if (permissions != null) {
+            claims.put("authorization", Map.of("permissions", permissions));
+        }
+        if (preferredUsername != null) {
+            claims.put(PREFERRED_USERNAME, preferredUsername);
+        }
+        return sign(subject, "Bearer", "editor-api", roles, ID_TOKEN_SECONDS, null, claims);
     }
 
     /** Permission entry of an RPT for a registered resource. */
@@ -123,12 +137,19 @@ public abstract class EditorialTestSupport {
 
     /** Performs the production OIDC authorization-code callback and returns the admin session. */
     public static MockHttpSession browserLogin(MockMvc mvc, String subject, Collection<String> roles) throws Exception {
+        return browserLogin(mvc, subject, null, roles);
+    }
+
+    /** Like {@link #browserLogin(MockMvc, String, Collection)} with a {@code preferred_username} unless {@code null}. */
+    public static MockHttpSession browserLogin(MockMvc mvc, String subject, String preferredUsername,
+                                               Collection<String> roles) throws Exception {
         var start = mvc.perform(MockMvcRequestBuilders.get(START)).andExpect(status().is3xxRedirection()).andReturn();
         var session = (MockHttpSession) start.getRequest().getSession(false);
         var query = UriComponentsBuilder.fromUriString(start.getResponse().getRedirectedUrl()).build().getQueryParams();
         String code = UUID.randomUUID().toString();
-        String access = accessToken(subject, roles, null);
-        String id = sign(subject, "ID", "browser", roles, ID_TOKEN_SECONDS, query.getFirst("nonce"), null);
+        String access = accessToken(subject, preferredUsername, roles, null);
+        String id = sign(subject, "ID", "browser", roles, ID_TOKEN_SECONDS, query.getFirst("nonce"),
+                preferredUsername == null ? Map.of() : Map.of(PREFERRED_USERNAME, preferredUsername));
         IDP.stubFor(post(urlEqualTo("/token")).withRequestBody(containing("code=" + code))
                 .willReturn(okJson("{\"access_token\":\"" + access + "\",\"token_type\":\"Bearer\",\"expires_in\":600,"
                         + "\"id_token\":\"" + id + "\"}")));
@@ -139,7 +160,7 @@ public abstract class EditorialTestSupport {
     }
 
     private static String sign(String subject, String use, String audience, Collection<String> roles, long seconds,
-                               String nonce, Map<String, ?> authorization) {
+                               String nonce, Map<String, ?> extraClaims) {
         var now = Instant.now();
         var claims = new JWTClaimsSet.Builder().issuer(issuer()).subject(subject).audience(audience)
                 .issueTime(Date.from(now.minusSeconds(30))).expirationTime(Date.from(now.plusSeconds(seconds)))
@@ -147,9 +168,7 @@ public abstract class EditorialTestSupport {
         if (nonce != null) {
             claims.claim("nonce", nonce);
         }
-        if (authorization != null) {
-            claims.claim("authorization", authorization);
-        }
+        extraClaims.forEach(claims::claim);
         var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("editorial-test").build(), claims.build());
         try {
             jwt.sign(new RSASSASigner(KEY));

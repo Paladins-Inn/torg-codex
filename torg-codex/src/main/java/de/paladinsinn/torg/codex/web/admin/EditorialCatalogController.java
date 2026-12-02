@@ -5,8 +5,6 @@ import de.paladinsinn.torg.codex.application.port.in.EditorialCatalog;
 import de.paladinsinn.torg.codex.application.port.in.EditorialCatalogException;
 import de.paladinsinn.torg.codex.application.port.in.EditorialPreview;
 import de.paladinsinn.torg.codex.domain.catalog.CatalogArea;
-import de.paladinsinn.torg.codex.web.notification.CsrfViewModel;
-import de.paladinsinn.torg.codex.web.notification.WebNotificationSupport;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -71,7 +69,7 @@ public class EditorialCatalogController {
     private static final String PREVIEW_FRAGMENT = "admin/fragments/editorialPreview";
     private final EditorialCatalog catalog;
     private final EditorialPreview previews;
-    private final WebNotificationSupport notifications;
+    private final EditorialChrome chromes;
 
     @GetMapping({"/admin", "/admin/"})
     public String home() {
@@ -475,8 +473,7 @@ public class EditorialCatalogController {
     }
 
     private EditorialViews.Chrome chrome(String title, HttpServletRequest request) {
-        return new EditorialViews.Chrome(title + " · Torg Codex Administration", CsrfViewModel.fromRequest(request),
-                notifications.buildAdminToastRegion(request));
+        return chromes.of(title, request);
     }
 
     private static List<EditorialViews.Option> areas(String current) {
