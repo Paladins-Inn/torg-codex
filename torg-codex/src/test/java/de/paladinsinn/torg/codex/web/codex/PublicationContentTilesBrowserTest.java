@@ -55,6 +55,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -124,7 +125,7 @@ class PublicationContentTilesBrowserTest {
         }
         if (profileDir != null && Files.exists(profileDir)) {
             try (var paths = Files.walk(profileDir)) {
-                paths.sorted((a, b) -> b.compareTo(a)).forEach(path -> {
+                paths.sorted(Comparator.reverseOrder()).forEach(path -> {
                     try {
                         Files.deleteIfExists(path);
                     } catch (IOException ignored) {
@@ -211,8 +212,9 @@ class PublicationContentTilesBrowserTest {
             assertThat(cdp.evalString("window.location.search")).contains("publication=" + PAID_A_UUID);
 
             // Reload preserves publication filter
-            cdp.evalString("(() => { window.location.reload(); return 'ok'; })()");
-            awaitJsTrue(cdp, "document.readyState === 'complete' && document.querySelector('#catalog-results') !== null && window.location.search.includes('dir=desc')");
+            // Mark the current document so the wait cannot succeed before the reload replaces it.
+            cdp.evalString("(() => { window.__beforeReload = true; window.location.reload(); return 'ok'; })()");
+            awaitJsTrue(cdp, "window.__beforeReload === undefined && document.readyState === 'complete' && document.querySelector('#catalog-results') !== null && window.location.search.includes('dir=desc')");
             assertThat(cdp.evalString("document.querySelector('#catalog-results').textContent"))
                     .contains("PCT Paid Sourcebook A");
 
@@ -232,7 +234,7 @@ class PublicationContentTilesBrowserTest {
             cdp.evalString("(() => { window.history.back(); return 'ok'; })()");
             awaitJsTrue(cdp, "document.readyState === 'complete' && window.location.search.includes('q=Shared')");
             cdp.evalString("(() => { window.history.back(); return 'ok'; })()");
-            awaitJsTrue(cdp, "document.readyState === 'complete' && window.location.search.includes('publication=" + PAID_A_UUID + "')");
+            awaitJsTrue(cdp, "document.readyState === 'complete' && window.location.search.includes('publication=" + PAID_A_UUID + "') && document.querySelector('#catalog-results') !== null");
             assertThat(cdp.evalString("document.querySelector('#catalog-results').textContent"))
                     .contains("PCT Paid Sourcebook A");
         } finally {
@@ -294,7 +296,7 @@ class PublicationContentTilesBrowserTest {
         }
     }
 
-    private static void awaitJsTrue(final CdpSession cdp, final String expression) throws InterruptedException {
+    private static void awaitJsTrue(final CdpSession cdp, final String expression) {
         long deadline = System.nanoTime() + Duration.ofSeconds(TIMEOUT_SECONDS).toNanos();
         String lastState = "";
         while (System.nanoTime() < deadline) {
