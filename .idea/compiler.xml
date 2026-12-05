@@ -37,6 +37,7 @@
           <entry name="$MAVEN_REPOSITORY$/org/mapstruct/mapstruct-processor/1.6.3/mapstruct-processor-1.6.3.jar" />
         </processorPath>
         <module name="torg-codex-data" />
+        <module name="torg-codex" />
       </profile>
     </annotationProcessing>
     <bytecodeTargetLevel>

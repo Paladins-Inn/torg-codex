@@ -2,10 +2,10 @@
 .idea
 .env*
 **/target
+!torg-codex/target/app.jar
 **/node_modules
 **/*.log
 **/coverage
-Dockerfile*
 .dockerignore
 torg-codex-data/orig-data
 torg-codex-data/src/main/resources/db/load/*

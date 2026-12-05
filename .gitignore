@@ -4,7 +4,7 @@ target/
 !**/src/main/**/target/
 !**/src/test/**/target/
 ### jte ###
-/jte-classes/
+jte-classes/
 ### Proprietary information ###
 /torg-codex-data/src/main/resources/db/load/*.csv
 /torg-codex-data/src/main/resources/db/load/*.yaml

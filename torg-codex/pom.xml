@@ -375,6 +375,7 @@
   </dependencies>
 
   <build>
+    <finalName>app</finalName>
     <testResources>
       <testResource>
         <directory>src/test/resources</directory>
