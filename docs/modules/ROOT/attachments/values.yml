@@ -1,0 +1,117 @@
+---
+global:
+  partOf: &partOf "torganized-play"
+  name: &name "torg-codex-ng"
+  version: &version "1.0.0-SNAPSHOT"
+  dbName: &dbName "torg-codex-ng"
+  host: &host "codex.torganized-play.org"
+  uri: &uri "https://codex.torganized-play.org"
+  tlsIssuer: &tlsIssuer "letsencrypt-prod"
+
+image:
+  repository: quay.io/kaiserpfalzedv/torg-codex-ng
+  pullPolicy: IfNotPresent
+  tag: "1.0.0-SNAPSHOT"
+
+imagePullSecrets:
+- name: quay-io
+
+
+partOf: *partOf
+nameOverride: *name
+fullnameOverride: *name
+version: *version
+
+env:
+- name: SPRING_PROFILES_ACTIVE
+  value: editorial
+- name: SERVER_FORWARD_HEADERS_STRATEGY
+  value: framework
+- name: TORG_CODEX_WEB_CORS_ALLOWED_ORIGINS
+  value: *uri
+envFrom:
+  - secretRef:
+      name: torg-codex-ng-editorial
+      prefix: EDITORIAL_
+
+
+resources:
+  limits:
+    cpu: '2'
+    memory: 2Gi
+  requests:
+    cpu: 500m
+    memory: 1280Mi
+
+
+replicaCount: 1
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 80
+  targetMemoryUtilizationPercentage: 80
+
+
+service:
+  enabled: true
+
+
+metrics:
+  enabled: true
+  exposeMetrics: true
+
+ingress:
+  enabled: true
+  host: *host
+
+secrets:
+  store:
+    kind: ClusterSecretStore
+    name: bitwarden-secret-store
+externalSecrets:
+- name: "editorial" # Will be prefixed by $fullname
+  refreshInterval: "5m"
+  keys:
+  - secretKey: BROWSER_CLIENT_ID
+    vaultKey: "" # UUID of bitwarden secret
+  - secretKey: PROTECTION_CLIENT_SECRET
+    vaultKey: "" # UUID of bitwarden secret
+  - secretKey: API_AUDIENCE
+    vaultKey: "" # UUID of bitwarden secret
+  - secretKey: BROWSER_CLIENT_SECRET
+    vaultKey: "" # UUID of bitwarden secret
+  - secretKey: ISSUER
+    vaultKey: "" # UUID of bitwarden secret
+
+
+sso:
+  enabled: false
+
+tls:
+  enabled: true
+  clusterIssuer: *tlsIssuer
+
+
+postgres:
+  enabled: true
+  fullnameOverride: *dbName
+  cluster:
+    instances: 1
+    resources:
+      limits:
+        cpu: "500m"
+        memory: 512Mi
+      requests:
+        cpu: 100m
+        memory: 128Mi
+    initdb:
+      database: app
+      owner: app
+      postInitApplicationSQL:
+        - ALTER ROLE app WITH SUPERUSER
+  labels:
+    app.kubernetes.io/part-of: *partOf
+    app.kubernetes.io/name: *name
+    app.kubernetes.io/component: db
+
