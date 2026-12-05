@@ -155,8 +155,10 @@ class CatalogBrowseServiceTest {
         PerkGroup empty = new PerkGroup(UUID.randomUUID(), "Empty", ClearanceLevel.ALPHA,
                 Set.of("core-rulebook"), "", "", null);
         Perk zeta = perk("Zeta", Set.of("core-rulebook"), "prowess");
-        Perk alpha = perk("Alpha", Set.of("core-rulebook"), " Prowess ");
-        Perk unrelated = perk("Alpha", Set.of("core-rulebook"), "racial");
+        Perk alpha = new Perk(UUID.fromString("11111111-e29b-41d4-a716-446655440000"), "Alpha",
+                ClearanceLevel.ALPHA, Set.of("core-rulebook"), false, Set.of(), " Prowess ", "", "", null);
+        Perk unrelated = new Perk(UUID.fromString("00000000-e29b-41d4-a716-446655440000"), "Alpha",
+                ClearanceLevel.ALPHA, Set.of("core-rulebook"), false, Set.of(), "racial", "", "", null);
         Perk locked = perk("Locked", Set.of("sourcebook-aysle"), "prowess");
         Perk unassigned = perk("Unassigned", Set.of(), "prowess");
         Perk withoutGroup = perk("No Group", Set.of("core-rulebook"), null);
@@ -175,7 +177,7 @@ class CatalogBrowseServiceTest {
         assertThat(result.embeddedReferences()).containsOnlyKeys("Perks");
         assertThat(result.embeddedReferences().get("Perks")).containsExactly(
                 new CatalogDetailResult.LinkedEntryRef(
-                        alpha.id(), "Alpha", "alpha-" + alpha.id().toString().split("-")[0], CatalogArea.PERK),
+                        alpha.id(), "Alpha", "alpha-11111111", CatalogArea.PERK),
                 new CatalogDetailResult.LinkedEntryRef(zeta.id(), "Zeta", "zeta", CatalogArea.PERK));
         assertThat(browse.findDetail(CatalogArea.PERK_GROUP, group.id().toString())).isEqualTo(result);
         var emptyResult = (CatalogDetailResult.GrantedProductEntry) browse.findDetail(CatalogArea.PERK_GROUP, "empty");
