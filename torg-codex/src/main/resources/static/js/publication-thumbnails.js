@@ -15,10 +15,17 @@
             var fallback = img.getAttribute("data-fallback-src");
             img.removeAttribute("data-fallback-src");
             if (fallback) {
-                img.src = fallback;
-            } else {
-                frame.classList.remove("is-loaded");
+                try {
+                    var parsedFallback = new URL(fallback, window.location.href);
+                    if (parsedFallback.protocol === "http:" || parsedFallback.protocol === "https:") {
+                        img.src = parsedFallback.href;
+                        return;
+                    }
+                } catch (e) {
+                    // Ignore invalid URL and fall through to unloaded state.
+                }
             }
+            frame.classList.remove("is-loaded");
         }
 
         img.addEventListener("load", function () {
