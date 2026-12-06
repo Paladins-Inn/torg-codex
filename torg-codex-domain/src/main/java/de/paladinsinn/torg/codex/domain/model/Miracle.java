@@ -35,6 +35,8 @@ import java.util.UUID;
 
 /**
  * Framework-independent domain model for a faith-based miracle.
+ *
+ * <p>{@code slugSeed} is the persisted base of the stable reader slug; {@code null} derives it from the name.
  */
 public record Miracle(
     @NotNull UUID id,
@@ -47,7 +49,8 @@ public record Miracle(
     DifficultyNumber dn,
     String range,
     String duration,
-    String text
+    String text,
+    String slugSeed
 ) implements ProductBoundEntry {
 
     @Override

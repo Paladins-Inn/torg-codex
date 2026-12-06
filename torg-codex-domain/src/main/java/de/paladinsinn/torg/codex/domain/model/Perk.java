@@ -34,6 +34,8 @@ import java.util.UUID;
 
 /**
  * Framework-independent domain model for a perk (special ability / advantage).
+ *
+ * <p>{@code slugSeed} is the persisted base of the stable reader slug; {@code null} derives it from the name.
  */
 public record Perk(
     @NotNull UUID id,
@@ -44,7 +46,8 @@ public record Perk(
     Set<String> cosms,
     String group,
     String prerequisites,
-    String text
+    String text,
+    String slugSeed
 ) implements ProductBoundEntry {
 
     @Override

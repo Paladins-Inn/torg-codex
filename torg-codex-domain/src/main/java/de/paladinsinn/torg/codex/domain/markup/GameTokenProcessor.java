@@ -31,7 +31,7 @@ import java.util.regex.Pattern;
 
 public class GameTokenProcessor {
 
-    private static final Pattern GAME_TOKEN = Pattern.compile("\\[([a-zA-Z][a-zA-Z0-9]*)]");
+    private static final Pattern GAME_TOKEN = Pattern.compile("\\[([a-zA-Z][a-zA-Z0-9]*)](?!\\()");
 
     /**
      * Replaces game-token markup with its HTML representation.

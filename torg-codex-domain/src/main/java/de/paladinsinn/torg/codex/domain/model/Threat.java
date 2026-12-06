@@ -39,6 +39,8 @@ import java.util.UUID;
  *
  * <p>Collection/map ordering (notably {@code specialAbilities}) is preserved by
  * the mapping/persistence adapters.
+ *
+ * <p>{@code slugSeed} is the persisted base of the stable reader slug; {@code null} derives it from the name.
  */
 public record Threat(
     @NotNull UUID id,
@@ -65,7 +67,8 @@ public record Threat(
     List<String> equipment,
     List<String> perks,
     String possibilities,
-    Map<String, String> specialAbilities
+    Map<String, String> specialAbilities,
+    String slugSeed
 ) implements ProductBoundEntry {
 
     @Override

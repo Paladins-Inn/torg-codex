@@ -52,6 +52,10 @@ class TorgMarkupServiceTest {
         assertTrue(result.contains("<strong>Aysle</strong>"));
         assertTrue(result.contains("game-token-shock"));
         assertFalse(result.contains("Basic content"));
+        String basic = service.render(input, Set.of());
+        assertTrue(basic.contains("Basic content"));
+        assertFalse(basic.contains("Aysle"));
+        assertFalse(basic.contains("game-token-shock"));
     }
 
     @Test
@@ -59,7 +63,7 @@ class TorgMarkupServiceTest {
         String input = "Uses the <perk:negation> Perk. [HTML:<br>]See also [possibilities].";
         String result = service.render(input, Set.of());
         assertTrue(result.contains("<a href=\"/perks/negation\""));
-        assertTrue(result.contains("<br>"));
+        assertTrue(result.matches("(?s).*<br\\s*/?>.*"));
         assertTrue(result.contains("game-token-possibilities"));
     }
 
@@ -87,5 +91,41 @@ class TorgMarkupServiceTest {
         String result = service.render("## Title\n\n**Bold** text", Set.of());
         assertTrue(result.contains("<h2>Title</h2>"));
         assertTrue(result.contains("<strong>Bold</strong>"));
+    }
+
+    @Test
+    void preservesListsAndSafeLinksButDropsUntrustedElementsAndAttributes() {
+        String result = service.render("""
+                ## Heading
+
+                • [Guide](https://example.org/guide)
+                • <perk:negation> [shock]
+
+                [HTML:<em onclick="ignored">Allowed</em>]
+
+                <script>discardThisText</script>
+                """, Set.of());
+        assertAll(
+                () -> assertTrue(result.contains("<h2>Heading</h2>")),
+                () -> assertTrue(result.contains("<ul>") && result.contains("<li>")),
+                () -> assertTrue(result.contains("href=\"https://example.org/guide\"")),
+                () -> assertTrue(result.contains("entity-ref-perk")),
+                () -> assertTrue(result.contains("game-token-shock")),
+                () -> assertTrue(result.contains("<em>Allowed</em>")),
+                () -> assertFalse(result.contains("onclick") || result.contains("<script")
+                        || result.contains("discardThisText")));
+    }
+
+    @Test
+    void keepsLocalCatalogImagesButDropsExternalOnes() {
+        String result = service.render("""
+                [HTML:<img class="inline-image-small" src="/static/icons/tokens/aysle.webp">]
+                [HTML:<img class="icon" src="/static/icons/move_fly.svg">]
+                [HTML:<img class="icon" src="https://tracker.example/pixel.png">]
+                """, Set.of());
+        assertAll(
+                () -> assertTrue(result.contains("<img class=\"inline-image-small\" src=\"/static/icons/tokens/aysle.webp\"")),
+                () -> assertTrue(result.contains("<img class=\"icon\" src=\"/static/icons/move_fly.svg\"")),
+                () -> assertFalse(result.contains("tracker.example")));
     }
 }
