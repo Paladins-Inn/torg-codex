@@ -1,4 +1,8 @@
 spring:
+  profiles:
+    group:
+      k8s:
+      - editorial
   application:
     name: torg-codex
     version: "@project.version@"

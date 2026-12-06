@@ -2655,6 +2655,11 @@ class JpaVehiclePersistenceAdapter {
 }
 
 
+class K8sManagementSecurityConfig {
+	{method} +k8sManagementSecurityFilterChain ( http : HttpSecurity , managementPort : int ) : SecurityFilterChain
+}
+
+
 enum Kind {
 	{field} +BOOLEAN
 	{field} +DECIMAL

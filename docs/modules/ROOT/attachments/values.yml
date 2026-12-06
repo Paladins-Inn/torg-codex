@@ -24,16 +24,48 @@ version: *version
 
 env:
 - name: SPRING_PROFILES_ACTIVE
-  value: editorial
-- name: SERVER_FORWARD_HEADERS_STRATEGY
-  value: framework
+  value: k8s
 - name: TORG_CODEX_WEB_CORS_ALLOWED_ORIGINS
   value: *uri
-envFrom:
-  - secretRef:
-      name: torg-codex-ng-editorial
-      prefix: EDITORIAL_
+envFrom: []
 
+serviceAccount:
+  create: true
+  automount: false
+  configurationWatcher:
+    enabled: true
+
+mounts:
+- name: database-config
+  path: /etc/torg-codex/database
+  readOnly: true
+  spec:
+    secret:
+      secretName: torg-codex-ng-app
+      items:
+      - key: jdbc-uri
+        path: jdbc-uri
+      - key: username
+        path: username
+      - key: password
+        path: password
+- name: editorial-config
+  path: /etc/torg-codex/editorial
+  readOnly: true
+  spec:
+    secret:
+      secretName: torg-codex-ng-editorial
+      items:
+      - key: ISSUER
+        path: EDITORIAL_ISSUER
+      - key: BROWSER_CLIENT_ID
+        path: EDITORIAL_BROWSER_CLIENT_ID
+      - key: BROWSER_CLIENT_SECRET
+        path: EDITORIAL_BROWSER_CLIENT_SECRET
+      - key: API_AUDIENCE
+        path: EDITORIAL_API_AUDIENCE
+      - key: PROTECTION_CLIENT_SECRET
+        path: EDITORIAL_PROTECTION_CLIENT_SECRET
 
 resources:
   limits:
@@ -59,7 +91,7 @@ service:
 
 metrics:
   enabled: true
-  exposeMetrics: true
+  exposeMetrics: false
 
 ingress:
   enabled: true
@@ -72,6 +104,10 @@ secrets:
 externalSecrets:
 - name: "editorial" # Will be prefixed by $fullname
   refreshInterval: "5m"
+  targetLabels:
+    spring.cloud.kubernetes.secret: "true"
+  targetAnnotations:
+    spring.cloud.kubernetes.secret.apps: *name
   keys:
   - secretKey: BROWSER_CLIENT_ID
     vaultKey: "" # UUID of bitwarden secret
@@ -95,9 +131,17 @@ tls:
 
 postgres:
   enabled: true
+  injectEnvironment: false
   fullnameOverride: *dbName
   cluster:
+    additionalLabels:
+      spring.cloud.kubernetes.secret: "true"
+    annotations:
+      spring.cloud.kubernetes.secret.apps: *name
     instances: 1
+    storage:
+      size: 2Gi
+      storageClass: hcloud-volumes
     resources:
       limits:
         cpu: "500m"
@@ -114,4 +158,3 @@ postgres:
     app.kubernetes.io/part-of: *partOf
     app.kubernetes.io/name: *name
     app.kubernetes.io/component: db
-
