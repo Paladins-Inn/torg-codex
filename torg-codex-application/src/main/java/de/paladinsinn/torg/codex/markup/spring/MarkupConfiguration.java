@@ -25,7 +25,10 @@
 
 package de.paladinsinn.torg.codex.markup.spring;
 
+import de.paladinsinn.torg.codex.application.port.in.CatalogBrowseQuery;
+import de.paladinsinn.torg.codex.domain.markup.BlockContentResolver;
 import de.paladinsinn.torg.codex.domain.markup.ConditionalBlockProcessor;
+import de.paladinsinn.torg.codex.domain.markup.EntityBlockProcessor;
 import de.paladinsinn.torg.codex.domain.markup.EntityReferenceProcessor;
 import de.paladinsinn.torg.codex.domain.markup.GameTokenProcessor;
 import de.paladinsinn.torg.codex.domain.markup.MarkdownProcessor;
@@ -75,10 +78,35 @@ public class MarkupConfiguration {
     }
 
     @Bean
+    public BlockContentResolver blockContentResolver(CatalogBrowseQuery catalogBrowseQuery) {
+        return new CatalogBlockContentResolver(catalogBrowseQuery);
+    }
+
+    @Bean
+    public EntityBlockProcessor entityBlockProcessor(
+            BlockContentResolver blockContentResolver,
+            ConditionalBlockProcessor conditionalBlockProcessor,
+            EntityReferenceProcessor entityReferenceProcessor,
+            RawHtmlProcessor rawHtmlProcessor,
+            GameTokenProcessor gameTokenProcessor,
+            MarkdownProcessor markdownProcessor
+    ) {
+        return new EntityBlockProcessor(
+                blockContentResolver,
+                conditionalBlockProcessor,
+                entityReferenceProcessor,
+                rawHtmlProcessor,
+                gameTokenProcessor,
+                markdownProcessor
+        );
+    }
+
+    @Bean
     public TorgMarkupService torgMarkupService(
             ConditionalBlockProcessor conditionalBlockProcessor,
             EntityReferenceProcessor entityReferenceProcessor,
             RawHtmlProcessor rawHtmlProcessor,
+            EntityBlockProcessor entityBlockProcessor,
             GameTokenProcessor gameTokenProcessor,
             MarkdownProcessor markdownProcessor
 ) {
@@ -86,6 +114,7 @@ public class MarkupConfiguration {
                 conditionalBlockProcessor,
                 entityReferenceProcessor,
                 rawHtmlProcessor,
+                entityBlockProcessor,
                 gameTokenProcessor,
                 markdownProcessor
         );
